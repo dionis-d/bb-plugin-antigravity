@@ -45,7 +45,7 @@ Work mode and permissions are separate controls:
 
 - `agy` must be installed on the target host, on `PATH` or in the standard installer location (`agy --version`, `agy acp --help`).
 - Sign in on the target host with `agy acp --login`.
-- Plugin settings (`Settings -> Installed plugins -> Antigravity Provider [Experimental]`):
+- Plugin settings (`Settings -> Installed plugins -> Antigravity Provider`):
   - `enabled` (default `true`): show or hide `antigravity-cli` in the provider picker.
   - `sandbox` (default `false`): pass `--sandbox` when starting new threads (when `false`, inherits CLI settings).
   - `autoApprove` (default `false`): automatically answer ACP permission requests in Accept edits mode on new turns, including requests to run outside the CLI sandbox. It preserves the selected permission mode and direct ACP filesystem restrictions; host policy denying escalation still applies. Full access already auto-approves requests.
