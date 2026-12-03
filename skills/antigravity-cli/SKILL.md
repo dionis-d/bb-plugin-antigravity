@@ -47,7 +47,7 @@ Work mode and permissions are separate controls:
 - Sign in on the target host with `agy acp --login`.
 - Plugin settings (**Settings → Installed plugins → Antigravity Provider**):
   - **Enable Antigravity provider** (`enabled`, default `true`) shows `antigravity-cli` in the provider picker.
-  - **Enable usage reporting** (`usageEnabled`, default `true`) shows Antigravity quota limits and reset times in BB. If you use BB's standard Antigravity ACP provider, you can disable **Enable Antigravity provider** and keep usage reporting on.
+  - **Enable usage reporting** (`usageEnabled`, default `true`) shows Antigravity quota limits and reset times in BB.
   - `sandbox` (default `false`): pass `--sandbox` when starting new threads (when `false`, inherits CLI settings).
   - `autoApprove` (default `false`): automatically answer ACP permission requests in Accept edits mode on new turns, including requests to run outside the CLI sandbox. It preserves the selected permission mode and direct ACP filesystem restrictions; host policy denying escalation still applies. Full access already auto-approves requests.
   - `subagentsDisabled` (default `false`): prevent Antigravity CLI from using its native subagent tools (`invoke_subagent`, `define_subagent`, `manage_subagents`, `send_message`) so agents delegate subtasks via BB child threads (`bb thread spawn --parent-self`), and automatically deny native subagent approval requests.
@@ -58,6 +58,8 @@ Work mode and permissions are separate controls:
 The plugin runs `agy -p /usage --output-format json` on the agent host to get quota limits by model group. Quota window labels include `Gemini 7d`, `Gemini 5h`, `Claude/GPT 7d`, `Claude/GPT 5h`, and `Argon 7d`.
 
 BB discovers usage through the `provider-usage.v1` RPC source. If the provider is on, the source reads usage through `provider/usage`. If the provider is off, the source uses the `readUsage` host RPC.
+
+If **Enable Antigravity provider** is off and **Enable usage reporting** is on, the plugin checks each host. If BB's built-in Antigravity provider (`acp-antigravity`) does not report usage, the plugin attaches usage to it. If that provider already reports usage, the plugin adds no second entry. If the host has no built-in Antigravity provider, the plugin shows usage under **Antigravity CLI**.
 
 - Inspect live quota from the CLI or BB:
 

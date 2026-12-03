@@ -313,7 +313,7 @@ test('registers discoverable provider-usage.v1 RPC handlers and returns host usa
   assert.equal(getResult.usage.windows[0].label, 'Gemini 7d');
 });
 
-test('usage-only mode discovers hosts and reads and caches quota through host RPC', async t => {
+test('usage-only mode attaches cached host RPC usage to the built-in provider', async t => {
   const connected = { id: 'host_1', name: 'Primary Machine', status: 'connected' };
   const disconnected = { id: 'host_2', name: 'Offline Machine', status: 'disconnected' };
   let hosts = [connected, disconnected];
@@ -326,6 +326,12 @@ test('usage-only mode discovers hosts and reads and caches quota through host RP
     if (response instanceof Error) throw response;
     return response;
   });
+  const listProviders = t.mock.fn(async () => [{
+    id: 'acp-antigravity',
+    pluginId: 'provider-acp',
+    displayName: 'Antigravity',
+    maintenance: { usage: false },
+  }]);
   registerAntigravityUsageSource({
     rpc: { register(_, registered) { handlers = registered; } },
     hosts: { experimental_client({ contract }) {
@@ -340,7 +346,7 @@ test('usage-only mode discovers hosts and reads and caches quota through host RP
           return currentHost;
         },
       },
-      providers: { list() { assert.fail('usage-only mode must use host inventory'); } },
+      providers: { list: listProviders },
     },
   }, { providerEnabled: false });
   const list = () => handlers['provider-usage.v1.listResources']({});
@@ -349,8 +355,11 @@ test('usage-only mode discovers hosts and reads and caches quota through host RP
   assert.equal(call.mock.callCount(), 0);
   const { resources } = await list();
   assert.deepEqual(resources.map(resource => resource.scope.hostId), [connected.id]);
-  const [{ id: resourceId, label }] = resources;
-  assert.equal(label, 'Antigravity CLI');
+  const [{ id: resourceId, label, providerId }] = resources;
+  assert.equal(resourceId, JSON.stringify([connected.id, 'antigravity-cli']));
+  assert.equal(providerId, 'acp-antigravity');
+  assert.equal(label, 'Antigravity');
+  assert.deepEqual(listProviders.mock.calls.map(call => call.arguments), [[{ hostId: connected.id }]]);
   assert.equal(call.mock.callCount(), 0);
   const first = await get();
   assert.equal(first.usage.status, 'ok');
@@ -376,7 +385,7 @@ test('usage-only mode discovers hosts and reads and caches quota through host RP
   assert.equal((await get(true)).usage.message, 'Usage could not be collected from this machine.');
   currentHost = { ...connected, status: 'disconnected' };
   hosts = [currentHost, disconnected];
-  assert.deepEqual((await list()).resources.map(resource => resource.id), [resourceId]);
+  assert.deepEqual((await list()).resources, resources);
   assert.equal((await get(true)).usage.message, 'Machine is disconnected.');
   currentHost = undefined;
   await assert.rejects(get(), /Usage resource no longer exists/);
@@ -388,6 +397,131 @@ test('usage-only mode discovers hosts and reads and caches quota through host RP
   await list();
   hosts = [{ ...connected, status: 'disconnected' }];
   assert.deepEqual((await list()).resources, []);
+});
+
+test('usage-only inventory preserves confirmed entries during lookup failures and removes duplicates', async t => {
+  const host = { id: 'host_1', name: 'Machine', status: 'connected' };
+  let currentHost = host;
+  const lookupError = new Error('Inventory unavailable');
+  let providers = lookupError;
+  let handlers;
+  const call = t.mock.fn(async () => normalizeAntigravityUsageOutput(SAMPLE_USAGE_JSON));
+  registerAntigravityUsageSource({
+    rpc: { register(_, registered) { handlers = registered; } },
+    hosts: { experimental_client: () => ({ call }) },
+    sdk: {
+      hosts: { list: async () => [currentHost], get: async () => currentHost },
+      providers: { async list() {
+        if (providers instanceof Error) throw providers;
+        return providers;
+      } },
+    },
+  }, { providerEnabled: false });
+  const list = () => handlers['provider-usage.v1.listResources']({});
+  assert.deepEqual((await list()).resources, []);
+  providers = [];
+  const { resources } = await list();
+  assert.equal(resources.length, 1);
+  const [{ id: resourceId, providerId, label }] = resources;
+  assert.equal(providerId, 'antigravity-cli');
+  assert.equal(label, 'Antigravity CLI');
+  const get = () => handlers['provider-usage.v1.getResource']({ resourceId, refresh: false });
+  await get();
+
+  providers = [{ id: 'acp-antigravity', displayName: '', maintenance: { usage: false } }];
+  const native = { resources: [{ ...resources[0], providerId: 'acp-antigravity', label: 'Antigravity' }] };
+  assert.deepEqual(await list(), native);
+  providers = lookupError;
+  assert.deepEqual(await list(), native);
+  assert.equal((await get()).usage.message, 'Usage inventory could not be loaded from this machine.');
+  assert.equal(call.mock.callCount(), 1);
+
+  providers = [{ id: 'acp-antigravity', displayName: 'Antigravity', maintenance: { usage: true } }];
+  assert.deepEqual((await list()).resources, []);
+  providers = lookupError;
+  assert.deepEqual((await list()).resources, []);
+  currentHost = { ...host, status: 'disconnected' };
+  assert.deepEqual((await list()).resources, []);
+  assert.equal((await get()).observedAt, null);
+  assert.equal(call.mock.callCount(), 1);
+});
+
+test('direct usage-only reads evict the resource without calling host RPC when built-in usage starts', async t => {
+  let host = { id: 'host_1', name: 'Machine', status: 'connected' };
+  let nativeUsage = false;
+  let handlers;
+  const call = t.mock.fn(async () => normalizeAntigravityUsageOutput(SAMPLE_USAGE_JSON));
+  registerAntigravityUsageSource({
+    rpc: { register(_, registered) { handlers = registered; } },
+    hosts: { experimental_client: () => ({ call }) },
+    sdk: {
+      hosts: { list: async () => [host], get: async () => host },
+      providers: { list: async () => [{
+        id: 'acp-antigravity',
+        displayName: 'Antigravity',
+        maintenance: { usage: nativeUsage },
+      }] },
+    },
+  }, { providerEnabled: false });
+  const get = refresh => handlers['provider-usage.v1.getResource']({
+    resourceId: JSON.stringify([host.id, 'antigravity-cli']),
+    refresh,
+  });
+
+  assert.equal((await get(false)).usage.status, 'ok');
+  nativeUsage = true;
+  await assert.rejects(get(false), /Usage resource no longer exists/);
+  await assert.rejects(get(true), /Usage resource no longer exists/);
+  assert.equal(call.mock.callCount(), 1);
+  host = { ...host, status: 'disconnected' };
+  assert.deepEqual((await handlers['provider-usage.v1.listResources']({})).resources, []);
+  assert.equal((await get(false)).observedAt, null);
+});
+
+test('toggling the provider changes usage attribution without changing its resource ID or cached quota', async t => {
+  const host = { id: 'host_1', name: 'Machine', status: 'connected' };
+  let handlers;
+  let pendingInventory;
+  const call = t.mock.fn();
+  const usageLimits = t.mock.fn(async () => ({
+    'antigravity-cli': normalizeAntigravityUsageOutput(SAMPLE_USAGE_JSON).usage,
+  }));
+  const listProviders = t.mock.fn(async ({ capability }) => capability === 'usage'
+    ? pendingInventory ?? [{ id: 'antigravity-cli', pluginId: 'antigravity-cli', displayName: 'Antigravity CLI' }]
+    : [{ id: 'acp-antigravity', pluginId: 'provider-acp', displayName: 'Antigravity', maintenance: { usage: false } }]);
+  const controller = registerAntigravityUsageSource({
+    rpc: { register(_, registered) { handlers = registered; } },
+    hosts: { experimental_client: () => ({ call }) },
+    sdk: {
+      hosts: { list: async () => [host], get: async () => host },
+      providers: { list: listProviders },
+      system: { usageLimits },
+    },
+  });
+  const list = () => handlers['provider-usage.v1.listResources']({});
+  const { resources: [cli] } = await list();
+  assert.equal(cli.providerId, 'antigravity-cli');
+  assert.equal(cli.label, 'Antigravity CLI');
+  const get = () => handlers['provider-usage.v1.getResource']({ resourceId: cli.id, refresh: false });
+  const cached = await get();
+
+  const inventoryGate = Promise.withResolvers();
+  pendingInventory = inventoryGate.promise;
+  const staleList = list();
+  await Promise.resolve();
+  assert.equal(listProviders.mock.callCount(), 3);
+  controller.update({ providerEnabled: false });
+  const native = { resources: [{ ...cli, providerId: 'acp-antigravity', label: 'Antigravity' }] };
+  assert.deepEqual(await list(), native);
+  inventoryGate.resolve([]);
+  assert.deepEqual(await staleList, native);
+  pendingInventory = undefined;
+  assert.deepEqual(await get(), cached);
+  assert.equal(call.mock.callCount(), 0);
+  controller.update({ providerEnabled: true });
+  assert.deepEqual(await list(), { resources: [cli] });
+  assert.deepEqual(await get(), cached);
+  assert.equal(usageLimits.mock.callCount(), 1);
 });
 
 for (const pendingStage of ['provider discovery', 'quota collection']) {

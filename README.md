@@ -116,7 +116,13 @@ Plan is agent behavior, not enforced read-only access. Permission approvals and 
 Open **Settings → Installed plugins → Antigravity Provider**. Both settings below are on by default. Changes take effect immediately.
 
 - **Enable Antigravity provider** shows Antigravity CLI in the provider picker. If you disable the provider, active turns continue.
-- **Enable usage reporting** shows Antigravity quota limits and reset times in BB. If you use BB's standard Antigravity ACP provider, you can disable **Enable Antigravity provider** and keep usage reporting on.
+- **Enable usage reporting** shows Antigravity quota limits and reset times in BB.
+
+If **Enable Antigravity provider** is off and usage reporting is on, the usage entry depends on the providers on each host.
+
+- If BB's built-in Antigravity provider (`acp-antigravity`) does not report usage, the plugin attaches usage to that provider.
+- If BB's built-in Antigravity provider already reports usage, the plugin adds no second entry.
+- If the host has no built-in Antigravity provider, the plugin shows usage under **Antigravity CLI**.
 
 BB's installed-plugin switch disables the entire plugin.
 

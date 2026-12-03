@@ -9,8 +9,9 @@ The model picker uses the choices available to your Antigravity account and CLI 
 - View quota used and reset times by model group in the usage sidebar or **Settings → Usage limits** when the CLI reports them.
 - Use the BB skills picker to find personal and workspace Antigravity skills.
 - **Enable Antigravity provider** shows Antigravity CLI in the provider picker. **Enable usage reporting** shows Antigravity quota limits and reset times. Both settings are on by default.
-- If you use BB's standard Antigravity ACP provider, you can disable **Enable Antigravity provider** and keep usage reporting on.
 - In plugin settings, you can also request the CLI terminal sandbox for new threads or disable native subagents.
+
+If **Enable Antigravity provider** is off and **Enable usage reporting** is on, the plugin checks each host. If BB's built-in Antigravity provider does not report usage, the plugin attaches usage to it. If that provider already reports usage, the plugin adds no second entry. If the host has no built-in Antigravity provider, the plugin shows usage under **Antigravity CLI**.
 
 ## Permissions and sandbox
 

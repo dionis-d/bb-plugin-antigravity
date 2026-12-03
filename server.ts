@@ -14,13 +14,13 @@ export default async function antigravity(bb: BbPluginApi) {
     enabled: {
       type: "boolean",
       label: "Enable Antigravity provider",
-      description: "Show Antigravity CLI in the provider picker. If you disable the provider, active turns continue.",
+      description: "Show Antigravity CLI in the provider picker. If you use BB's built-in Antigravity provider, disable this setting. If you disable this setting, active turns continue.",
       default: true,
     },
     usageEnabled: {
       type: "boolean",
       label: "Enable usage reporting",
-      description: "Show Antigravity quota limits and reset times in BB, even when the Antigravity provider is disabled.",
+      description: "Show Antigravity quota limits and reset times in BB. If the Antigravity provider is disabled, attach usage to BB's built-in Antigravity provider unless it already reports usage.",
       default: true,
     },
     autoApprove: {

@@ -7,6 +7,7 @@ import { resolveAntigravityCommand } from "./cli.ts";
 const USAGE_TIMEOUT_MS = 15_000;
 const USAGE_CACHE_TTL_MS = 60_000;
 const PROVIDER_ID = "antigravity-cli";
+const NATIVE_ANTIGRAVITY_PROVIDER_ID = "acp-antigravity";
 const PLUGIN_ID = "antigravity-cli";
 
 export const antigravityUsageHostContract = defineRpcContract({
@@ -340,6 +341,7 @@ const providerUsageSourceContract = defineRpcContract({
 });
 
 const DEFAULT_PROVIDER_LABEL = "Antigravity CLI";
+const NATIVE_PROVIDER_LABEL = "Antigravity";
 const resourceIdTupleSchema = z.tuple([z.string().min(1), z.string().min(1)]);
 
 function isNotFoundError(error: unknown): boolean {
@@ -368,6 +370,7 @@ export function registerAntigravityUsageSource(bb: BbPluginApi, initialState?: U
 
   type UsageResource = z.infer<typeof usageResourceSchema>;
   type CachedObservation = z.infer<typeof getResourceOutputSchema>;
+  type ProviderInventory = Awaited<ReturnType<typeof bb.sdk.providers.list>>;
   type InflightEntry = {
     resourceId: string;
     hostId: string;
@@ -392,6 +395,7 @@ export function registerAntigravityUsageSource(bb: BbPluginApi, initialState?: U
   const activeLists = new Set<ActiveListSnapshot>();
   let requestSeq = 0;
   let lastDisabledSeq = 0;
+  let providerRevision = 0;
 
   const assertUsageAvailable = (seq: number, entry?: InflightEntry) => {
     if (!usageEnabled || seq < lastDisabledSeq || entry?.invalidated) {
@@ -401,6 +405,14 @@ export function registerAntigravityUsageSource(bb: BbPluginApi, initialState?: U
 
   const isOwnedUsageProvider = (provider: { id: string; pluginId?: string | null }) =>
     provider.id === PROVIDER_ID && provider.pluginId === expectedPluginId;
+
+  const usageOnlyAttribution = (providers?: ProviderInventory) => {
+    const nativeProvider = providers?.find(provider => provider.id === NATIVE_ANTIGRAVITY_PROVIDER_ID);
+    if (nativeProvider?.maintenance?.usage === true) return undefined;
+    return nativeProvider
+      ? { providerId: NATIVE_ANTIGRAVITY_PROVIDER_ID, label: nativeProvider.displayName || NATIVE_PROVIDER_LABEL }
+      : { providerId: PROVIDER_ID, label: DEFAULT_PROVIDER_LABEL };
+  };
 
   const toResourceId = (hostId: string) => JSON.stringify([hostId, PROVIDER_ID]);
 
@@ -449,14 +461,17 @@ export function registerAntigravityUsageSource(bb: BbPluginApi, initialState?: U
     }
   };
 
-  const toUsageResource = (host: { id: string; name: string }, label?: string): UsageResource => {
+  const toUsageResource = (
+    host: { id: string; name: string },
+    options?: { providerId?: string; label?: string },
+  ): UsageResource => {
     const id = toResourceId(host.id);
     const remembered = knownResources.get(id);
     return {
       id,
       accountKey: cache.get(id)?.accountKey ?? remembered?.accountKey ?? null,
-      providerId: PROVIDER_ID,
-      label: label || remembered?.label || DEFAULT_PROVIDER_LABEL,
+      providerId: options?.providerId ?? remembered?.providerId ?? PROVIDER_ID,
+      label: options?.label || remembered?.label || DEFAULT_PROVIDER_LABEL,
       scope: {
         kind: "host",
         hostId: host.id,
@@ -508,31 +523,31 @@ export function registerAntigravityUsageSource(bb: BbPluginApi, initialState?: U
       return unavailable("Machine is disconnected.");
     }
 
-    let label = DEFAULT_PROVIDER_LABEL;
     const useProvider = providerEnabled;
-    if (useProvider) {
-      let providers: Awaited<ReturnType<typeof bb.sdk.providers.list>>;
+    let providers: ProviderInventory | undefined;
+    if (useProvider || bb.sdk.providers?.list) {
       try {
-        providers = await bb.sdk.providers.list({ hostId, capability: "usage" });
+        providers = await bb.sdk.providers.list(useProvider ? { hostId, capability: "usage" } : { hostId });
       } catch {
         assertUsageAvailable(entry.seq, entry);
-        if (!providerEnabled) return loadResource(resourceId, refresh, entry);
+        if (useProvider !== providerEnabled) return loadResource(resourceId, refresh, entry);
         return unavailable("Usage inventory could not be loaded from this machine.");
       }
 
       assertUsageAvailable(entry.seq, entry);
-      if (!providerEnabled) return loadResource(resourceId, refresh, entry);
-
-      const matchedProvider = providers.find(isOwnedUsageProvider);
-      if (!matchedProvider) {
-        if (!entry.superseded) evictResource(resourceId, entry.seq);
-        throw new Error("Usage resource no longer exists.");
-      }
-      label = matchedProvider.displayName;
+      if (useProvider !== providerEnabled) return loadResource(resourceId, refresh, entry);
+    }
+    const matchedProvider = useProvider ? providers?.find(isOwnedUsageProvider) : undefined;
+    const attribution = useProvider
+      ? matchedProvider && { providerId, label: matchedProvider.displayName }
+      : usageOnlyAttribution(providers);
+    if (!attribution) {
+      if (!entry.superseded) evictResource(resourceId, entry.seq);
+      throw new Error("Usage resource no longer exists.");
     }
     // A newer discovery replaced this lookup. Recheck before collecting quota.
     if (entry.superseded) return collectResource(resourceId, refresh);
-    confirmResource(toUsageResource(host, label), entry.seq);
+    confirmResource(toUsageResource(host, attribution), entry.seq);
     entry.collectingQuota = true;
 
     const currentCached = cache.get(resourceId);
@@ -627,7 +642,7 @@ export function registerAntigravityUsageSource(bb: BbPluginApi, initialState?: U
   bb.rpc.register(
     providerUsageSourceContract,
     {
-      async [LIST_RESOURCES_METHOD]() {
+      [LIST_RESOURCES_METHOD]: async function listResources(): Promise<z.infer<typeof listResourcesOutputSchema>> {
         if (!usageEnabled) return { resources: [] };
         const snapshotSeq = ++requestSeq;
         const listToken: ActiveListSnapshot = {
@@ -658,12 +673,17 @@ export function registerAntigravityUsageSource(bb: BbPluginApi, initialState?: U
           }
 
           const connectedHosts = hosts.filter(host => host.status !== "disconnected");
-          const settled = providerEnabled
+          const revision = providerRevision;
+          const useProvider = providerEnabled;
+          const settled = useProvider || bb.sdk.providers?.list
             ? await Promise.allSettled(
-                connectedHosts.map(host => bb.sdk.providers.list({ hostId: host.id, capability: "usage" })),
+                connectedHosts.map(async host => bb.sdk.providers.list(
+                  useProvider ? { hostId: host.id, capability: "usage" } : { hostId: host.id },
+                )),
               )
             : [];
           if (!usageEnabled || snapshotSeq < lastDisabledSeq) return { resources: [] };
+          if (revision !== providerRevision) return listResources();
           const outcomesByHostId = new Map(
             connectedHosts.map((host, index) => [host.id, settled[index]] as const),
           );
@@ -682,10 +702,14 @@ export function registerAntigravityUsageSource(bb: BbPluginApi, initialState?: U
               continue;
             }
             const outcome = outcomesByHostId.get(host.id);
-            if (!providerEnabled) {
+            if (!useProvider && outcome?.status !== "rejected") {
+              confirmedHostIds.add(host.id);
               if (absentInNewerSnapshot) continue;
-              const resource = toUsageResource(host, DEFAULT_PROVIDER_LABEL);
+              const attribution = usageOnlyAttribution(outcome?.value);
+              if (!attribution) continue;
+              const resource = toUsageResource(host, attribution);
               if (confirmResource(resource, snapshotSeq, listToken)) {
+                confirmedResourceIds.add(resource.id);
                 resources.push(resource);
               }
               continue;
@@ -694,7 +718,7 @@ export function registerAntigravityUsageSource(bb: BbPluginApi, initialState?: U
               confirmedHostIds.add(host.id);
               if (absentInNewerSnapshot) continue;
               for (const provider of outcome.value.filter(isOwnedUsageProvider)) {
-                const resource = toUsageResource(host, provider.displayName);
+                const resource = toUsageResource(host, { providerId: PROVIDER_ID, label: provider.displayName });
                 if (confirmResource(resource, snapshotSeq, listToken)) {
                   confirmedResourceIds.add(resource.id);
                   resources.push(resource);
@@ -760,6 +784,10 @@ export function registerAntigravityUsageSource(bb: BbPluginApi, initialState?: U
         for (const id of new Set([...cache.keys(), ...knownResources.keys(), ...inflight.keys()])) {
           evictResource(id, seq);
         }
+      }
+      if (providerChanged) {
+        providerRevision++;
+        knownResources.clear();
       }
       if (usageChanged || (usageEnabled && providerChanged)) {
         bb.rpc?.experimental_invalidateAll?.();
