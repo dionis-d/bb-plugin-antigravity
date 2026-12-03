@@ -8,7 +8,9 @@ The model picker uses the choices available to your Antigravity account and CLI 
 - Read replies as they arrive and see background commands and agents while they run. Tool cards can show command descriptions, exit codes, and requests to run outside the sandbox.
 - View quota used and reset times by model group in the usage sidebar or **Settings → Usage limits** when the CLI reports them.
 - Use the BB skills picker to find personal and workspace Antigravity skills.
-- In plugin settings, show or hide the provider, request the CLI terminal sandbox for new threads, or disable native subagents to delegate through BB threads.
+- **Enable Antigravity provider** shows Antigravity CLI in the provider picker. **Enable usage reporting** shows Antigravity quota limits and reset times. Both settings are on by default.
+- If you use BB's standard Antigravity ACP provider, you can disable **Enable Antigravity provider** and keep usage reporting on.
+- In plugin settings, you can also request the CLI terminal sandbox for new threads or disable native subagents.
 
 ## Permissions and sandbox
 

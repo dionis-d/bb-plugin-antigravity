@@ -113,7 +113,12 @@ Plan is agent behavior, not enforced read-only access. Permission approvals and 
 
 ## Settings
 
-Open **Settings -> Installed plugins -> Antigravity Provider** and use **Show in provider picker** to show or hide the provider. Changes apply immediately. Hiding the provider does not stop a running turn. BB's standard installed-plugin switch disables the entire plugin.
+Open **Settings → Installed plugins → Antigravity Provider**. Both settings below are on by default. Changes take effect immediately.
+
+- **Enable Antigravity provider** shows Antigravity CLI in the provider picker. If you disable the provider, active turns continue.
+- **Enable usage reporting** shows Antigravity quota limits and reset times in BB. If you use BB's standard Antigravity ACP provider, you can disable **Enable Antigravity provider** and keep usage reporting on.
+
+BB's installed-plugin switch disables the entire plugin.
 
 The **Request CLI terminal sandbox** setting adds `--sandbox` for new threads. Off means inherit CLI settings, not force sandboxing off. Availability depends on the host OS.
 
@@ -139,7 +144,7 @@ Automatic CLI installation, conversation forking, and native thread archive/rena
 
 | Problem | What to check |
 | --- | --- |
-| Antigravity is missing | Enable the installed plugin and its **Show in provider picker** setting. |
+| Antigravity is missing | Enable the installed plugin and its **Enable Antigravity provider** setting. |
 | `agy` cannot be found | See [Windows CLI recovery](#windows-cli-recovery). Install the standalone CLI on the agent host; the plugin also checks its standard install location. |
 | Sign-in is required or expired | Run `agy acp --login` on the agent host, then retry. |
 | BB reports that Antigravity profile routing was removed | Start a new Antigravity thread. The earlier conversation remains in BB. |

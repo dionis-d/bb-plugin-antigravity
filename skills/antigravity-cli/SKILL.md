@@ -45,8 +45,9 @@ Work mode and permissions are separate controls:
 
 - `agy` must be installed on the target host, on `PATH` or in the standard installer location (`agy --version`, `agy acp --help`).
 - Sign in on the target host with `agy acp --login`.
-- Plugin settings (`Settings -> Installed plugins -> Antigravity Provider`):
-  - `enabled` (default `true`): show or hide `antigravity-cli` in the provider picker.
+- Plugin settings (**Settings → Installed plugins → Antigravity Provider**):
+  - **Enable Antigravity provider** (`enabled`, default `true`) shows `antigravity-cli` in the provider picker.
+  - **Enable usage reporting** (`usageEnabled`, default `true`) shows Antigravity quota limits and reset times in BB. If you use BB's standard Antigravity ACP provider, you can disable **Enable Antigravity provider** and keep usage reporting on.
   - `sandbox` (default `false`): pass `--sandbox` when starting new threads (when `false`, inherits CLI settings).
   - `autoApprove` (default `false`): automatically answer ACP permission requests in Accept edits mode on new turns, including requests to run outside the CLI sandbox. It preserves the selected permission mode and direct ACP filesystem restrictions; host policy denying escalation still applies. Full access already auto-approves requests.
   - `subagentsDisabled` (default `false`): prevent Antigravity CLI from using its native subagent tools (`invoke_subagent`, `define_subagent`, `manage_subagents`, `send_message`) so agents delegate subtasks via BB child threads (`bb thread spawn --parent-self`), and automatically deny native subagent approval requests.
@@ -54,7 +55,9 @@ Work mode and permissions are separate controls:
 
 ## Usage and quota limits
 
-`antigravity-cli` reports per-model-group quota windows (`Gemini 7d`, `Gemini 5h`, `Claude/GPT 7d`, `Claude/GPT 5h`, `Argon 7d`) by running `agy -p "/usage" --output-format json` and exposing both `provider/usage` and BB's discoverable `provider-usage.v1` RPC source.
+The plugin runs `agy -p /usage --output-format json` on the agent host to get quota limits by model group. Quota window labels include `Gemini 7d`, `Gemini 5h`, `Claude/GPT 7d`, `Claude/GPT 5h`, and `Argon 7d`.
+
+BB discovers usage through the `provider-usage.v1` RPC source. If the provider is on, the source reads usage through `provider/usage`. If the provider is off, the source uses the `readUsage` host RPC.
 
 - Inspect live quota from the CLI or BB:
 

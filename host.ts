@@ -1,4 +1,5 @@
 import { experimental_acpLaunchSpecSchema, experimental_acpProviderBridge } from "@get-bb/plugin-sdk/provider-bridge/acp";
+import { experimental_defineHostEntry } from "@get-bb/plugin-sdk/host";
 import {
   threadStartParamsSchema,
   threadResumeParamsSchema,
@@ -10,26 +11,20 @@ import { ANTIGRAVITY_ACP_DIALECT_ID, applyThreadCommandDescriptions, onToolUpdat
 import { modeControlOutput } from "./mode-controls.ts";
 import { mapPromptMode } from "./prompt-mode.ts";
 import { interceptSubagentApproval, isSubagentApprovalForDisabledThread, transformSubagentRequest } from "./subagents.ts";
-import { readAntigravityProviderUsage } from "./usage.ts";
+import { antigravityUsageHostContract, readAntigravityProviderUsage } from "./usage.ts";
 import { resolveAntigravityLaunchSpec } from "./cli.ts";
 import { createCompactionVerifier } from "./compaction.ts";
 
-registerAntigravityAcpDialect();
-
-let rawStdoutWrite: typeof process.stdout.write | null = null;
-const compaction = createCompactionVerifier();
-export const backgroundTaskTracker = createBackgroundTaskTracker({
-  persistPath: defaultBackgroundTaskStatePath(),
-  onAsyncDeltas(threadId, deltas) {
-    if (!deltas.length) return;
-    const write = rawStdoutWrite ?? process.stdout.write.bind(process.stdout);
-    write(`${JSON.stringify({ jsonrpc: "2.0", method: "thread/delta", params: { threadId, deltas } })}\n`);
+export default experimental_defineHostEntry({
+  contract: antigravityUsageHostContract,
+  handlers: {
+    readUsage: async (_, ctx) => readAntigravityProviderUsage({ cwd: ctx?.experimental_paths?.tempDir }),
   },
 });
 
-onToolUpdate(event => {
-  backgroundTaskTracker.recordToolEvent(event as any);
-});
+let rawStdoutWrite: typeof process.stdout.write | null = null;
+let compaction: ReturnType<typeof createCompactionVerifier>;
+let backgroundTaskTracker: ReturnType<typeof createBackgroundTaskTracker>;
 
 function parseUsageRequest(parsed: unknown): { id: string | number; command: string; cwd?: string; env?: Record<string, string> } | null {
   if (!parsed || typeof parsed !== "object") return null;
@@ -203,6 +198,17 @@ function ensureStdoutFilter() {
   registerAntigravityAcpDialect();
   const write = process.stdout.write.bind(process.stdout);
   rawStdoutWrite = write;
+  compaction = createCompactionVerifier();
+  backgroundTaskTracker = createBackgroundTaskTracker({
+    persistPath: defaultBackgroundTaskStatePath(),
+    onAsyncDeltas(threadId, deltas) {
+      if (!deltas.length) return;
+      write(`${JSON.stringify({ jsonrpc: "2.0", method: "thread/delta", params: { threadId, deltas } })}\n`);
+    },
+  });
+  onToolUpdate(event => {
+    backgroundTaskTracker.recordToolEvent(event as any);
+  });
   const output = modeControlOutput(
     interceptApproval,
     line => backgroundTaskTracker.processStdoutLine(
