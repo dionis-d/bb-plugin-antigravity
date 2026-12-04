@@ -1,5 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import plugin from '../server.ts';
 import { experimental_acpLaunchSpecSchema } from '@get-bb/plugin-sdk/provider-bridge/acp';
 
@@ -14,7 +18,10 @@ test('registers a native ACP provider without changing credentials or bypassing 
         assert.equal(descriptors.commandDescriptionsEnabled.default, true);
         assert.equal(Object.hasOwn(descriptors, 'profileRoutingEnabled'), false);
         assert.equal(descriptors.enabled.default, true);
-        return { get: async () => ({ enabled: true }), onChange() {} };
+        assert.equal(descriptors.enabled.label, 'Enable Antigravity provider');
+        assert.equal(descriptors.usageEnabled.default, true);
+        assert.equal(descriptors.usageEnabled.label, 'Enable usage reporting');
+        return { get: async () => ({}), onChange() {} };
       },
     },
     providers: { register(value) { declarations.push(value); return { dispose() {} }; } },
@@ -34,6 +41,28 @@ test('registers a native ACP provider without changing credentials or bypassing 
   assert.deepEqual(provider.capabilities.reasoningLevels, ['low', 'medium', 'high', 'xhigh', 'max']);
   assert.deepEqual(provider.maintenance, { health: true, usage: true, installation: false });
   assert.equal(provider.experimental_bridgeOptions.acpDialect, 'antigravity');
+});
+
+test('host entry forwards the RPC temp directory without starting the provider bridge', () => {
+  execFileSync(process.execPath, ['--experimental-strip-types', '--experimental-test-module-mocks', '--input-type=module', '--eval', `
+    import assert from 'node:assert/strict';
+    import { mock } from 'node:test';
+    import { antigravityUsageHostContract } from './usage.ts';
+
+    const tempDir = process.argv[1];
+    const result = { supported: true, usage: { status: 'not_installed' } };
+    const readUsage = mock.fn(async () => result);
+    mock.module('./usage.ts', {
+      namedExports: { antigravityUsageHostContract, readAntigravityProviderUsage: readUsage },
+    });
+    const write = process.stdout.write;
+    const { default: entry, experimental_providerBridge } = await import('./host.ts');
+    assert.equal(process.stdout.write, write);
+    assert.equal(entry.experimental_apiVersion, 1);
+    assert.equal(typeof experimental_providerBridge.handleLine, 'function');
+    assert.deepEqual(await entry.handlers.readUsage({}, { experimental_paths: { tempDir } }), result);
+    assert.deepEqual(readUsage.mock.calls[0].arguments, [{ cwd: tempDir }]);
+  `, join(tmpdir(), 'bb-usage-rpc-test')], { cwd: fileURLToPath(new URL('..', import.meta.url)) });
 });
 
 

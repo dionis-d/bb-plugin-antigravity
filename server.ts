@@ -10,12 +10,17 @@ const launchSpec = {
 };
 
 export default async function antigravity(bb: BbPluginApi) {
-  registerAntigravityUsageSource(bb);
   const settings = bb.settings.define({
     enabled: {
       type: "boolean",
-      label: "Show in provider picker",
-      description: "Active turns continue when you hide the provider.",
+      label: "Enable Antigravity provider",
+      description: "Show Antigravity CLI in the provider picker. If you use BB's built-in Antigravity provider, disable this setting. If you disable this setting, active turns continue.",
+      default: true,
+    },
+    usageEnabled: {
+      type: "boolean",
+      label: "Enable usage reporting",
+      description: "Show Antigravity quota limits and reset times in BB. If the Antigravity provider is disabled, attach usage to BB's built-in Antigravity provider unless it already reports usage.",
       default: true,
     },
     autoApprove: {
@@ -43,6 +48,10 @@ export default async function antigravity(bb: BbPluginApi) {
       default: true,
     },
   });
+  const initial = await settings.get();
+  let providerEnabled = initial.enabled !== false;
+  let usageEnabled = initial.usageEnabled !== false;
+  const usageSource = registerAntigravityUsageSource(bb, { usageEnabled, providerEnabled });
   const register = () => bb.providers.register({
     id: "antigravity-cli",
     displayName: "Antigravity CLI",
@@ -74,7 +83,7 @@ export default async function antigravity(bb: BbPluginApi) {
       project: [".agents/skills", ".agent/skills"],
     },
     experimental_visibility: "always",
-    maintenance: { health: true, usage: true, installation: false },
+    maintenance: { health: true, usage: usageEnabled, installation: false },
     capabilities: {
       supportsServiceTier: false,
       supportsNativeUserQuestion: false,
@@ -88,11 +97,18 @@ export default async function antigravity(bb: BbPluginApi) {
     composerActions: [],
     models: { fallback: [], scope: "workspace" },
   });
-  let registration = (await settings.get()).enabled ? register() : undefined;
-  settings.onChange(({ enabled }) => {
-    if (Boolean(registration) === enabled) return;
-    registration?.dispose();
-    registration = enabled ? register() : undefined;
+  let registration = providerEnabled ? register() : undefined;
+  settings.onChange(next => {
+    const enabled = next.enabled !== false;
+    const nextUsageEnabled = next.usageEnabled !== false;
+    const replaceProvider = enabled !== providerEnabled || (enabled && nextUsageEnabled !== usageEnabled);
+    providerEnabled = enabled;
+    usageEnabled = nextUsageEnabled;
+    if (replaceProvider) {
+      registration?.dispose();
+      registration = providerEnabled ? register() : undefined;
+    }
+    usageSource.update({ usageEnabled, providerEnabled });
   });
 }
 
