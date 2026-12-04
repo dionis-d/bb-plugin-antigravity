@@ -113,12 +113,17 @@ Plan is agent behavior, not enforced read-only access. Permission approvals and 
 
 ## Settings
 
-Open **Settings → Installed plugins → Antigravity Provider**. Both settings below are on by default. Changes take effect immediately.
+Open **Settings → Installed plugins → Antigravity Provider**.
 
-- **Enable Antigravity provider** shows Antigravity CLI in the provider picker. If you disable the provider, active turns continue.
-- **Enable usage reporting** shows Antigravity quota limits and reset times in BB.
+- **Antigravity provider** (`providerMode`) selects the provider in BB.
+  - `plugin` (default) shows Antigravity CLI and disables BB's built-in Antigravity provider.
+  - `builtin` hides Antigravity CLI and enables BB's built-in Antigravity provider.
+  - `both` shows Antigravity CLI. If the plugin disabled BB's built-in Antigravity provider, the plugin enables it again.
+- **Enable usage reporting** shows Antigravity quota limits and reset times in BB. Usage reporting is on by default.
 
-If **Enable Antigravity provider** is off and usage reporting is on, the usage entry depends on the providers on each host.
+If you hide Antigravity CLI, active Antigravity CLI turns continue. If you upgrade with the legacy provider toggle off, the plugin selects `builtin`.
+
+If you select `builtin` and usage reporting is on, the usage entry depends on the providers on each host.
 
 - If BB's built-in Antigravity provider (`acp-antigravity`) does not report usage, the plugin attaches usage to that provider.
 - If BB's built-in Antigravity provider already reports usage, the plugin adds no second entry.
@@ -150,7 +155,8 @@ Automatic CLI installation, conversation forking, and native thread archive/rena
 
 | Problem | What to check |
 | --- | --- |
-| Antigravity is missing | Enable the installed plugin and its **Enable Antigravity provider** setting. |
+| Antigravity CLI is missing | Enable the installed plugin. Select `plugin` or `both` in **Antigravity provider**. |
+| BB's built-in Antigravity is missing | If the plugin is active, select `builtin` in **Antigravity provider**. If you disabled or uninstalled the plugin, enable BB's built-in Antigravity provider in **Settings → Providers** or run `bb provider enable acp-antigravity`. |
 | `agy` cannot be found | See [Windows CLI recovery](#windows-cli-recovery). Install the standalone CLI on the agent host; the plugin also checks its standard install location. |
 | Sign-in is required or expired | Run `agy acp --login` on the agent host, then retry. |
 | BB reports that Antigravity profile routing was removed | Start a new Antigravity thread. The earlier conversation remains in BB. |

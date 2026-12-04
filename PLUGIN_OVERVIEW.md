@@ -8,10 +8,15 @@ The model picker uses the choices available to your Antigravity account and CLI 
 - Read replies as they arrive and see background commands and agents while they run. Tool cards can show command descriptions, exit codes, and requests to run outside the sandbox.
 - View quota used and reset times by model group in the usage sidebar or **Settings → Usage limits** when the CLI reports them.
 - Use the BB skills picker to find personal and workspace Antigravity skills.
-- **Enable Antigravity provider** shows Antigravity CLI in the provider picker. **Enable usage reporting** shows Antigravity quota limits and reset times. Both settings are on by default.
+- **Antigravity provider** (`providerMode`) selects the provider in BB. The default is `plugin`, which shows Antigravity CLI and disables BB's built-in Antigravity provider.
+- If you select `builtin`, the plugin hides Antigravity CLI and enables BB's built-in Antigravity provider.
+- If you select `both`, the plugin shows Antigravity CLI. If this plugin disabled BB's built-in Antigravity provider, the plugin enables it again.
+- **Enable usage reporting** shows Antigravity quota limits and reset times. Usage reporting is on by default.
 - In plugin settings, you can also request the CLI terminal sandbox for new threads or disable native subagents.
 
-If **Enable Antigravity provider** is off and **Enable usage reporting** is on, the plugin checks each host. If BB's built-in Antigravity provider does not report usage, the plugin attaches usage to it. If that provider already reports usage, the plugin adds no second entry. If the host has no built-in Antigravity provider, the plugin shows usage under **Antigravity CLI**.
+If you upgrade with the legacy provider toggle off, the plugin selects `builtin`. If you hide Antigravity CLI, active Antigravity CLI turns continue.
+
+If you select `builtin` and **Enable usage reporting** is on, the plugin checks each host. If BB's built-in Antigravity provider does not report usage, the plugin attaches usage to it. If that provider already reports usage, the plugin adds no second entry. If the host has no built-in Antigravity provider, the plugin shows usage under **Antigravity CLI**.
 
 ## Permissions and sandbox
 

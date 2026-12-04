@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import plugin from '../server.ts';
+import { ANTIGRAVITY_ACP_DIALECT_ID } from '../dialect.ts';
 import { experimental_acpLaunchSpecSchema } from '@get-bb/plugin-sdk/provider-bridge/acp';
 
 test('registers a native ACP provider without changing credentials or bypassing approvals', async () => {
@@ -17,8 +18,19 @@ test('registers a native ACP provider without changing credentials or bypassing 
         assert.equal(descriptors.subagentsDisabled.default, false);
         assert.equal(descriptors.commandDescriptionsEnabled.default, true);
         assert.equal(Object.hasOwn(descriptors, 'profileRoutingEnabled'), false);
-        assert.equal(descriptors.enabled.default, true);
-        assert.equal(descriptors.enabled.label, 'Enable Antigravity provider');
+        assert.equal(descriptors.enabled.type, 'boolean');
+        assert.equal(Object.hasOwn(descriptors.enabled, 'default'), false);
+        const { providerMode } = descriptors;
+        assert.equal(providerMode.type, 'select');
+        assert.equal(providerMode.label, 'Antigravity provider');
+        assert.equal(providerMode.default, 'plugin');
+        assert.deepEqual(providerMode.options, ['plugin', 'builtin', 'both']);
+        assert.deepEqual(providerMode.experimental_optionLabels, {
+          plugin: 'Antigravity CLI (this plugin only)',
+          builtin: "BB's built-in Antigravity provider (plugin adds usage only)",
+          both: 'Show both providers',
+        });
+        assert.deepEqual(Object.keys(descriptors).slice(0, 2), ['providerMode', 'usageEnabled']);
         assert.equal(descriptors.usageEnabled.default, true);
         assert.equal(descriptors.usageEnabled.label, 'Enable usage reporting');
         return { get: async () => ({}), onChange() {} };
@@ -40,7 +52,8 @@ test('registers a native ACP provider without changing credentials or bypassing 
   assert.deepEqual(provider.capabilities.permissionModes, ['accept-edits', 'full']);
   assert.deepEqual(provider.capabilities.reasoningLevels, ['low', 'medium', 'high', 'xhigh', 'max']);
   assert.deepEqual(provider.maintenance, { health: true, usage: true, installation: false });
-  assert.equal(provider.experimental_bridgeOptions.acpDialect, 'antigravity');
+  assert.equal(ANTIGRAVITY_ACP_DIALECT_ID, 'antigravity-cli');
+  assert.equal(provider.experimental_bridgeOptions.acpDialect, 'antigravity-cli');
 });
 
 test('host entry forwards the RPC temp directory without starting the provider bridge', () => {
@@ -65,11 +78,38 @@ test('host entry forwards the RPC temp directory without starting the provider b
   `, join(tmpdir(), 'bb-usage-rpc-test')], { cwd: fileURLToPath(new URL('..', import.meta.url)) });
 });
 
+test('host rewrites legacy ACP dialect IDs before forwarding the request', () => {
+  execFileSync(process.execPath, ['--experimental-strip-types', '--experimental-test-module-mocks', '--input-type=module', '--eval', `
+    import assert from 'node:assert/strict';
+    import { mock } from 'node:test';
+    import * as acp from '@get-bb/plugin-sdk/provider-bridge/acp';
+
+    const handleLine = mock.fn();
+    mock.module('@get-bb/plugin-sdk/provider-bridge/acp', {
+      namedExports: { ...acp, experimental_acpProviderBridge: { ...acp.experimental_acpProviderBridge, handleLine } },
+    });
+    const { experimental_providerBridge: bridge } = await import('./tests/isolated-host.mjs');
+    for (const acpDialect of [undefined, 'acp', 'antigravity', 'antigravity-cli', 'custom']) {
+      bridge.handleLine(JSON.stringify({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'thread/start',
+        params: { options: { providerOptions: {
+          acpDialect,
+          acpLaunchSpec: { displayName: 'Fake', command: process.execPath, args: [], env: {} },
+        } } },
+      }));
+      const [line] = handleLine.mock.calls.at(-1).arguments;
+      assert.equal(JSON.parse(line).params.options.providerOptions.acpDialect,
+        acpDialect === 'custom' ? 'custom' : 'antigravity-cli');
+    }
+  `], { cwd: fileURLToPath(new URL('..', import.meta.url)) });
+});
 
 test('sandbox is opt-in and only changes fixed CLI arguments', async () => {
   let provider;
   await plugin({
-    settings: { define() { return { get: async () => ({ enabled: true }), onChange() {} }; } },
+    settings: { define() { return { get: async () => ({ providerMode: 'plugin' }), onChange() {} }; } },
     providers: { register(value) { provider = value; return { dispose() {} }; } },
   });
   for (const sandbox of [undefined, false, true, 'true']) {
@@ -78,7 +118,7 @@ test('sandbox is opt-in and only changes fixed CLI arguments', async () => {
     assert.deepEqual(spec.args, ['acp', '--disable-telemetry', ...(sandbox === true ? ['--sandbox'] : [])]);
     assert.equal(spec.command, 'agy');
     assert.deepEqual(spec.env, {});
-    assert.equal(options.acpDialect, 'antigravity');
+    assert.equal(options.acpDialect, 'antigravity-cli');
   }
   for (const autoApprove of [undefined, false, true, 'true']) {
     assert.equal(provider.deriveProviderOptions({ settings: { autoApprove } }).autoApprove, autoApprove === true);
