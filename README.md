@@ -121,7 +121,7 @@ Open **Settings → Installed plugins → Antigravity Provider**.
   - `both` shows Antigravity CLI. If the plugin disabled BB's built-in Antigravity provider, the plugin enables it again.
 - **Enable usage reporting** shows Antigravity quota limits and reset times in BB. Usage reporting is on by default.
 
-If you hide Antigravity CLI, active Antigravity CLI turns continue. If you upgrade with the legacy provider toggle off, the plugin selects `builtin`.
+If you hide Antigravity CLI, active Antigravity CLI turns continue.
 
 If you select `builtin` and usage reporting is on, the usage entry depends on the providers on each host.
 

@@ -50,7 +50,6 @@ Work mode and permissions are separate controls:
     - `plugin` (default) shows Antigravity CLI and disables BB's built-in Antigravity provider.
     - `builtin` hides Antigravity CLI and enables BB's built-in Antigravity provider.
     - `both` shows Antigravity CLI. If the plugin disabled BB's built-in Antigravity provider, the plugin enables it again.
-    - If you upgrade with the legacy provider toggle off, the plugin selects `builtin`.
   - **Enable usage reporting** (`usageEnabled`, default `true`) shows Antigravity quota limits and reset times in BB.
   - `sandbox` (default `false`): pass `--sandbox` when starting new threads (when `false`, inherits CLI settings).
   - `autoApprove` (default `false`): automatically answer ACP permission requests in Accept edits mode on new turns, including requests to run outside the CLI sandbox. It preserves the selected permission mode and direct ACP filesystem restrictions; host policy denying escalation still applies. Full access already auto-approves requests.

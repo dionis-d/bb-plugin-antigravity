@@ -60,40 +60,9 @@ export default async function antigravity(bb: BbPluginApi) {
       description: "Display Antigravity tool summaries on command execution cards.",
       default: true,
     },
-    enabled: {
-      type: "boolean",
-      label: "Legacy provider toggle (deprecated)",
-      description: "Replaced by Antigravity provider. Leave unset.",
-    },
   });
   const initial = await settings.get();
-  let configuredMode = normalizeProviderMode(initial.providerMode);
-  let currentMode = configuredMode;
-  const migrationKey = "migratedLegacyEnabled";
-  if (typeof initial.enabled === "boolean") {
-    const kv = bb.storage?.kv;
-    let migrated = false;
-    try {
-      migrated = await kv?.get(migrationKey) === true;
-    } catch {
-      bb.log?.warn("Could not read the Antigravity provider settings migration state.");
-    }
-    if (!migrated) {
-      if (initial.enabled === false) currentMode = "builtin";
-      try {
-        // Subscribe after this write so its notification cannot reconcile a second time.
-        if (settings.experimental_set) {
-          await settings.experimental_set(initial.enabled === false
-            ? { providerMode: "builtin", enabled: null }
-            : { enabled: null });
-          configuredMode = currentMode;
-          await kv?.set(migrationKey, true);
-        }
-      } catch {
-        bb.log?.warn("Could not save the Antigravity provider settings migration.");
-      }
-    }
-  }
+  let currentMode = normalizeProviderMode(initial.providerMode);
   let providerEnabled = currentMode !== "builtin";
   let usageEnabled = initial.usageEnabled !== false;
   const builtinProviderId = "acp-antigravity";
@@ -190,10 +159,7 @@ export default async function antigravity(bb: BbPluginApi) {
   let registration = providerEnabled ? register() : undefined;
   void reconcileBuiltinProvider(currentMode);
   settings.onChange(next => {
-    const nextMode = normalizeProviderMode(next.providerMode);
-    // Keep the effective startup choice if the migration write failed and the select value did not change.
-    const mode = nextMode === configuredMode ? currentMode : nextMode;
-    configuredMode = nextMode;
+    const mode = normalizeProviderMode(next.providerMode);
     const enabled = mode !== "builtin";
     const nextUsageEnabled = next.usageEnabled !== false;
     const replaceProvider = enabled !== providerEnabled || (enabled && nextUsageEnabled !== usageEnabled);
