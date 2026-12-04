@@ -6,7 +6,7 @@ The plugin registers one provider and wraps BB's ACP bridge to map Plan/Build on
 
 The plugin stores provider visibility, usage reporting, terminal sandbox, automatic approval, native subagent, and command description preferences in BB settings. Existing credentials remain managed by Antigravity. The plugin does not copy or bundle them. Prompts, workspace context, and tool results are processed by Antigravity and its service under Google's policies; BB and the CLI may retain their normal conversation records and diagnostics. Disabling CLI telemetry does not disable service processing or those records.
 
-**Antigravity provider** (`providerMode`) defaults to `plugin`. If you upgrade with the legacy provider toggle off, the plugin selects `builtin`.
+**Antigravity provider** (`providerMode`) defaults to `plugin`.
 
 In `plugin` mode, the plugin uses `bb.sdk.providers.setEnabled` to disable BB's built-in Antigravity provider (`acp-antigravity`). This gives BB one Antigravity entry. Before the plugin disables the provider, it records the disable state in BB's plugin storage. In `builtin` mode, the plugin hides Antigravity CLI and enables BB's built-in Antigravity provider. In `both` mode, the plugin shows Antigravity CLI and enables the built-in provider if this plugin disabled it.
 

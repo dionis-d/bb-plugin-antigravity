@@ -18,8 +18,7 @@ test('registers a native ACP provider without changing credentials or bypassing 
         assert.equal(descriptors.subagentsDisabled.default, false);
         assert.equal(descriptors.commandDescriptionsEnabled.default, true);
         assert.equal(Object.hasOwn(descriptors, 'profileRoutingEnabled'), false);
-        assert.equal(descriptors.enabled.type, 'boolean');
-        assert.equal(Object.hasOwn(descriptors.enabled, 'default'), false);
+        assert.equal(Object.hasOwn(descriptors, 'enabled'), false);
         const { providerMode } = descriptors;
         assert.equal(providerMode.type, 'select');
         assert.equal(providerMode.label, 'Antigravity provider');

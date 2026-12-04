@@ -14,7 +14,7 @@ The model picker uses the choices available to your Antigravity account and CLI 
 - **Enable usage reporting** shows Antigravity quota limits and reset times. Usage reporting is on by default.
 - In plugin settings, you can also request the CLI terminal sandbox for new threads or disable native subagents.
 
-If you upgrade with the legacy provider toggle off, the plugin selects `builtin`. If you hide Antigravity CLI, active Antigravity CLI turns continue.
+If you hide Antigravity CLI, active Antigravity CLI turns continue.
 
 If you select `builtin` and **Enable usage reporting** is on, the plugin checks each host. If BB's built-in Antigravity provider does not report usage, the plugin attaches usage to it. If that provider already reports usage, the plugin adds no second entry. If the host has no built-in Antigravity provider, the plugin shows usage under **Antigravity CLI**.
 

@@ -4,16 +4,12 @@ import { setImmediate } from 'node:timers/promises';
 import plugin from '../server.ts';
 import { mapPromptMode } from '../prompt-mode.ts';
 
-async function startPlugin(initial, api = {}, setSettings) {
+async function startPlugin(initial, api = {}) {
   let change;
   await plugin(Object.defineProperties({
     settings: { define() {
       return {
         get: async () => initial,
-        experimental_set: setSettings && (async values => {
-          await setSettings(values);
-          change?.({ ...initial, ...values });
-        }),
         onChange(fn) { change = fn; },
       };
     } },
@@ -86,50 +82,6 @@ test('both mode restores the built-in provider across reloads only when the plug
     { providerId: 'acp-antigravity', enabled: true },
   ]);
   assert.equal(values.size, 0);
-});
-
-test('migrates the legacy toggle once before registering or reconciling providers', async t => {
-  for (const enabled of [false, true]) {
-    const storage = pluginStorage();
-    const providers = builtinProvider(t);
-    const register = t.mock.fn(() => ({ dispose() {} }));
-    const setSettings = t.mock.fn(async () => {
-      assert.equal(register.mock.callCount(), 0);
-      assert.equal(providers.catalog.mock.callCount(), 0);
-    });
-    const initial = { providerMode: 'plugin', enabled };
-    const api = { storage, sdk: { providers }, providers: { register } };
-    await startPlugin(initial, api, setSettings);
-    await setImmediate();
-    assert.deepEqual(setSettings.mock.calls.map(call => call.arguments[0]),
-      [enabled ? { enabled: null } : { providerMode: 'builtin', enabled: null }]);
-    assert.equal(storage.values.get('migratedLegacyEnabled'), true);
-    assert.equal(register.mock.callCount(), Number(enabled));
-    assert.equal(providers.catalog.mock.callCount(), 1);
-    assert.equal(providers.setEnabled.mock.callCount(), Number(enabled));
-
-    await startPlugin({ providerMode: 'both', enabled }, api, setSettings);
-    await setImmediate();
-    assert.equal(setSettings.mock.callCount(), 1);
-    assert.equal(register.mock.callCount(), 1 + Number(enabled));
-  }
-});
-
-test('preserves the legacy built-in choice for startup if saving the migration fails', async t => {
-  const storage = pluginStorage();
-  const providers = builtinProvider(t);
-  const register = t.mock.fn();
-  const warn = t.mock.fn();
-  const initial = { providerMode: 'plugin', enabled: false };
-  const api = { storage, sdk: { providers }, providers: { register }, log: { warn } };
-  const change = await startPlugin(initial, api, async () => { throw new Error('settings write failed'); });
-  change({ ...initial, sandbox: true });
-  await setImmediate();
-  assert.equal(register.mock.callCount(), 0);
-  assert.equal(providers.setEnabled.mock.callCount(), 0);
-  assert.equal(providers.catalog.mock.callCount(), 1);
-  assert.equal(storage.values.has('migratedLegacyEnabled'), false);
-  assert.equal(warn.mock.callCount(), 1);
 });
 
 test('records ownership before disabling BB’s built-in provider and rolls back on failure', async t => {
