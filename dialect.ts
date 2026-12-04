@@ -72,7 +72,7 @@ export type AcpDialectToolClassification =
       item?: Record<string, unknown>;
     };
 
-export const ANTIGRAVITY_ACP_DIALECT_ID = "antigravity";
+export const ANTIGRAVITY_ACP_DIALECT_ID = "antigravity-cli";
 
 export const CANONICAL_ANTIGRAVITY_TOOLS: ReadonlySet<string> = new Set([
   // Execution

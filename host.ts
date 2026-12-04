@@ -147,7 +147,8 @@ function applyAntigravityDefaults(line: string, parsed: unknown): { line: string
   if (typeof params.threadId === "string" && typeof providerOptions?.commandDescriptionsEnabled === "boolean") {
     commandDescriptionsThreads.set(params.threadId, providerOptions.commandDescriptionsEnabled);
   }
-  if (providerOptions && (!providerOptions.acpDialect || providerOptions.acpDialect === "acp")) {
+  if (providerOptions && (!providerOptions.acpDialect || providerOptions.acpDialect === "acp" ||
+      providerOptions.acpDialect === "antigravity")) {
     const updated = {
       ...record,
       params: {

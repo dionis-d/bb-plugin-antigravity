@@ -46,7 +46,11 @@ Work mode and permissions are separate controls:
 - `agy` must be installed on the target host, on `PATH` or in the standard installer location (`agy --version`, `agy acp --help`).
 - Sign in on the target host with `agy acp --login`.
 - Plugin settings (**Settings → Installed plugins → Antigravity Provider**):
-  - **Enable Antigravity provider** (`enabled`, default `true`) shows `antigravity-cli` in the provider picker.
+  - **Antigravity provider** (`providerMode`) selects the provider in BB.
+    - `plugin` (default) shows Antigravity CLI and disables BB's built-in Antigravity provider.
+    - `builtin` hides Antigravity CLI and enables BB's built-in Antigravity provider.
+    - `both` shows Antigravity CLI. If the plugin disabled BB's built-in Antigravity provider, the plugin enables it again.
+    - If you upgrade with the legacy provider toggle off, the plugin selects `builtin`.
   - **Enable usage reporting** (`usageEnabled`, default `true`) shows Antigravity quota limits and reset times in BB.
   - `sandbox` (default `false`): pass `--sandbox` when starting new threads (when `false`, inherits CLI settings).
   - `autoApprove` (default `false`): automatically answer ACP permission requests in Accept edits mode on new turns, including requests to run outside the CLI sandbox. It preserves the selected permission mode and direct ACP filesystem restrictions; host policy denying escalation still applies. Full access already auto-approves requests.
@@ -57,9 +61,9 @@ Work mode and permissions are separate controls:
 
 The plugin runs `agy -p /usage --output-format json` on the agent host to get quota limits by model group. Quota window labels include `Gemini 7d`, `Gemini 5h`, `Claude/GPT 7d`, `Claude/GPT 5h`, and `Argon 7d`.
 
-BB discovers usage through the `provider-usage.v1` RPC source. If the provider is on, the source reads usage through `provider/usage`. If the provider is off, the source uses the `readUsage` host RPC.
+BB discovers usage through the `provider-usage.v1` RPC source. In `plugin` or `both` mode, the source reads usage through `provider/usage`. In `builtin` mode, the source uses the `readUsage` host RPC.
 
-If **Enable Antigravity provider** is off and **Enable usage reporting** is on, the plugin checks each host. If BB's built-in Antigravity provider (`acp-antigravity`) does not report usage, the plugin attaches usage to it. If that provider already reports usage, the plugin adds no second entry. If the host has no built-in Antigravity provider, the plugin shows usage under **Antigravity CLI**.
+If you select `builtin` and **Enable usage reporting** is on, the plugin checks each host. If BB's built-in Antigravity provider (`acp-antigravity`) does not report usage, the plugin attaches usage to it. If that provider already reports usage, the plugin adds no second entry. If the host has no built-in Antigravity provider, the plugin shows usage under **Antigravity CLI**.
 
 - Inspect live quota from the CLI or BB:
 
