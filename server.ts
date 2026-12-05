@@ -7,6 +7,7 @@ const launchSpec = {
   command: "agy",
   args: ["acp", "--disable-telemetry"],
   env: {},
+  permissionCli: { full: ["--dangerously-skip-permissions"], insertAfterArgs: 1 },
 };
 
 type ProviderMode = "plugin" | "builtin" | "both";
@@ -138,13 +139,15 @@ export default async function antigravity(bb: BbPluginApi) {
       };
     },
     experimental_nativeSkillRoots: {
-      user: [".gemini/antigravity-cli/skills", ".gemini/skills", ".gemini/config/skills"],
-      project: [".agents/skills", ".agent/skills"],
+      user: [".gemini/antigravity-cli/skills", ".gemini/skills", ".gemini/config/skills", ".agents/skills"],
+      project: [".agents/skills", ".agent/skills"].map(path => ({ path, ancestors: true })),
     },
+    experimental_resolvesNativeRoots: true,
+    serviceTiers: [{ id: "default", label: "Default" }, { id: "fast", label: "Fast" }],
     experimental_visibility: "always",
     maintenance: { health: true, usage: usageEnabled, installation: false },
     capabilities: {
-      supportsServiceTier: false,
+      supportsServiceTier: true,
       supportsNativeUserQuestion: false,
       fork: "none",
       supportsManualCompaction: true,

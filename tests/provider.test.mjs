@@ -8,7 +8,7 @@ import plugin from '../server.ts';
 import { ANTIGRAVITY_ACP_DIALECT_ID } from '../dialect.ts';
 import { experimental_acpLaunchSpecSchema } from '@get-bb/plugin-sdk/provider-bridge/acp';
 
-test('registers a native ACP provider without changing credentials or bypassing approvals', async () => {
+test('registers provider capabilities and scopes the CLI permission flag to Full access', async () => {
   const declarations = [];
   await plugin({
     settings: {
@@ -47,7 +47,10 @@ test('registers a native ACP provider without changing credentials or bypassing 
   assert.deepEqual(spec.args, ['acp', '--disable-telemetry']);
   assert.deepEqual(spec.env, {});
   assert.equal(spec.cwd, undefined);
-  assert.equal(spec.permissionCli, undefined);
+  assert.deepEqual(spec.permissionCli, { full: ['--dangerously-skip-permissions'], insertAfterArgs: 1 });
+  assert.deepEqual(provider.serviceTiers.map(tier => tier.id), ['default', 'fast']);
+  assert.equal(provider.capabilities.supportsServiceTier, true);
+  assert.equal(provider.experimental_resolvesNativeRoots, true);
   assert.deepEqual(provider.capabilities.permissionModes, ['accept-edits', 'full']);
   assert.deepEqual(provider.capabilities.reasoningLevels, ['low', 'medium', 'high', 'xhigh', 'max']);
   assert.deepEqual(provider.maintenance, { health: true, usage: true, installation: false });
@@ -136,7 +139,8 @@ test('sandbox is opt-in and only changes fixed CLI arguments', async () => {
   }
   assert.equal(Object.hasOwn(provider.deriveProviderOptions({ settings: { profileRoutingEnabled: true } }), 'profileRoutingEnabled'), false);
   assert.ok(provider.experimental_nativeSkillRoots.user.includes('.gemini/antigravity-cli/skills'));
-  assert.ok(provider.experimental_nativeSkillRoots.project.includes('.agents/skills'));
+  assert.ok(provider.experimental_nativeSkillRoots.user.includes('.agents/skills'));
+  assert.deepEqual(provider.experimental_nativeSkillRoots.project, ['.agents/skills', '.agent/skills'].map(path => ({ path, ancestors: true })));
   assert.equal(provider.capabilities.fork, 'none');
   assert.equal(provider.capabilities.supportsManualCompaction, true);
 });

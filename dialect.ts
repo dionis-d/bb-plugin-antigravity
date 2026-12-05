@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { z } from "zod";
 import {
   experimental_registerAcpDialect,
   type AcpDialect,
@@ -999,8 +1000,17 @@ export function classifyToolCall(event: AcpToolUpdateEvent): AcpDialectToolClass
 }
 
 // Dialect registration
+const systemPromptCapability = z.object({
+  antigravity: z.object({ systemPrompt: z.object({ append: z.literal(true) }) }),
+});
+
 export const antigravityAcpDialect: AcpDialect = {
   id: ANTIGRAVITY_ACP_DIALECT_ID,
+  systemPromptParams(instructions, capabilities) {
+    if (systemPromptCapability.safeParse(capabilities.meta).success) {
+      return { _meta: { antigravity: { systemPrompt: { append: instructions } } } };
+    }
+  },
   toolIdentity: ((event: AcpToolUpdateEvent) => toolIdentity(event) ?? undefined) as any,
   classifyToolCall: ((event: AcpToolUpdateEvent) => classifyToolCall(event) ?? undefined) as any,
   normalizeCommandEvent,

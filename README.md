@@ -29,7 +29,7 @@ The preview shows example settings. Available models and reasoning levels can de
 
 ### 1. Prepare the agent host
 
-You need BB 0.48 or later, Node.js 22 or later, and an eligible Antigravity account. Antigravity quota and charges apply.
+You need BB 0.51 or later, Node.js 22 or later, and an eligible Antigravity account. Antigravity quota and charges apply.
 
 Install the standalone Antigravity CLI (`agy`) on the machine where the agent runs. If you use a remote agent host, install it there. Use version 1.5.0 or later for ACP. [Google's CLI installation instructions](https://antigravity.google/docs/getting-started?tab=cli)
 
@@ -99,7 +99,7 @@ Planning and permissions are separate controls:
 | Work mode | Plan | Selects the CLI's native Plan mode. Use it to research and outline a task. |
 | Work mode | Build | Implement the task using native Accept edits behavior and the selected BB permission policy. |
 | Permissions | Accept edits | Uses native Accept edits behavior; remaining ACP approval requests are presented in BB unless automatic approval is enabled. |
-| Permissions | Full access | BB's shared bridge automatically approves ACP permission requests. |
+| Permissions | Full access | The CLI starts with `--dangerously-skip-permissions`. When native subagents are disabled, BB retains the bridge approval path. |
 
 Choose **Build** or **Plan** in the **Mode** selector. Build is the default. The CLI's combined Default / Accept edits / Plan selector is replaced by these two work modes, so editing permissions are no longer repeated there. BB's Auto permission mode is unsupported by the shared ACP bridge.
 
@@ -248,6 +248,6 @@ The plugin and provider ID is `antigravity-cli`. This is a separate community in
 
 ## Native skills
 
-BB discovers skills in workspace `.agents/skills` and legacy `.agent/skills`, and in personal `~/.gemini/antigravity-cli/skills`, `~/.gemini/skills`, and `~/.gemini/config/skills`. Installed CLI plugin skill directories are not yet resolved into BB's picker. See [Antigravity skills](https://antigravity.google/docs/skills).
+BB discovers skills in workspace `.agents/skills` and legacy `.agent/skills`, including ancestor directories up to the Git root. Personal directories include `~/.agents/skills`, `~/.gemini/antigravity-cli/skills`, `~/.gemini/skills`, and `~/.gemini/config/skills`. The picker also includes skills from enabled personal and project Antigravity plugins. See [Antigravity skills](https://antigravity.google/docs/skills).
 
 The provider uses the Antigravity mark in BB's model selector, rendered in one color to follow the theme. The plugin page uses the color mark. See [asset attribution](assets/README.md).
