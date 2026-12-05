@@ -77,3 +77,18 @@ test('recognizes dynamic titles and distinguishes approvals without a deny optio
   invalid.params.payload.availableDecisions = null;
   assert.equal(c.isSubagentApprovalForDisabledThread(invalid), false);
 });
+
+test('keeps CLI permission checks when a thread disables native subagents', () => {
+  const controller = createSubagentController();
+  const launch = { permissionCli: { full: ['--dangerously-skip-permissions'], insertAfterArgs: 1 } };
+  for (const [method, settings] of [
+    ['thread/start', { providerSubagentsEnabled: false }],
+    ['turn/start', {}],
+    ['thread/resume', { subagentsDisabled: true }],
+  ]) {
+    const result = controller.rememberAndTransformRequest(request(method, 'thread', {
+      providerOptions: { ...settings, acpLaunchSpec: launch },
+    }));
+    assert.deepEqual(result.parsed.params.options.providerOptions.acpLaunchSpec.permissionCli.full, []);
+  }
+});

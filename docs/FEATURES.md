@@ -20,6 +20,8 @@ A signed-in Linux test of the plugin from this repository is still pending. For 
 | Background commands & agents | Live BB `backgroundTask` composer banner and sidebar indicator for backgrounded `run_command`, `schedule`, and `invoke_subagent` tasks, with settlement via `manage_task`, `manage_subagents`, completion notifications, and transcript tailing. BB keeps the turn open while the CLI waits for a command. Daemons and schedules can outlive the turn. A CLI wakeup ends the wait for tasks without a completion watcher, including native subagents. A missing notification can delay completion for up to five minutes. If the CLI is still replying at that point, BB waits for the reply to finish. The bridge integration tests cover SDK 0.6.178. |
 | Subagent delegation control | Optional `subagentsDisabled` setting instructs agents to delegate via BB (`bb thread spawn --parent-self`) and blocks native subagent tool approvals |
 | Command & tool presentation | Displays `toolSummary` descriptions (`commandDescriptionsEnabled`), clean command output and exit codes, destructive **Outside of sandbox** badges (`BypassSandbox`), and native delegation cards |
+| Session instructions | BB appends instructions to the CLI system prompt when the CLI advertises support. Older agents use the bridge fallback. |
+| Service tiers | Default and Fast selections use the shared bridge. Fast requires a model and CLI that expose that option. |
 | Model and reasoning choices | Discovered from CLI; account dependent |
 | Plan/Build | One Mode selector, mapped to native Plan/Accept edits; duplicate Plan action removed |
 | Accept edits / Full access | Shared bridge permission policy |
@@ -32,7 +34,7 @@ A signed-in Linux test of the plugin from this repository is still pending. For 
 | Subscription quota/usage | Supported via `agy -p "/usage" --output-format json` and `provider-usage.v1` |
 | Native archive/rename | Disabled: bridge does not implement these operations |
 | BB Auto permission profile | Unsupported by the shared ACP bridge |
-| Native plugin-provided skills | Not resolved into BB's picker yet |
+| Native plugin-provided skills | Enabled project and personal CLI plugins appear in the BB skills picker |
 
 The sandbox flag may have no effect on an unsupported OS. Full access can approve requests to run outside the sandbox. Native skills are discovered according to the [CLI skill locations](https://antigravity.google/docs/skills); [ACP documentation](https://antigravity.google/docs/ide/extensions/acp/) describes the supported session operations.
 

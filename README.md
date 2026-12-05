@@ -25,11 +25,39 @@ Plan and code in [BB](https://getbb.app) with your installed Google Antigravity 
 
 The preview shows example settings. Available models and reasoning levels can depend on your Antigravity account, CLI version, and plugin version. [View the preview at full size](assets/screenshots/marketplace-overview.png?raw=true)
 
+## Comparison with BB's built-in Antigravity provider
+
+Both providers use the same installed Antigravity CLI and sign-in. A check (✅) means the provider includes the feature. A cross (❌) means it does not include it on its own.
+
+| Capability | Antigravity (built into BB 0.51.0) | Antigravity CLI (this checkout) |
+| --- | :---: | :---: |
+| Ships with BB | ✅ | ❌ |
+| Shows subscription quota and reset times in BB | ❌ | ✅ |
+| Tracks background commands and agents in the composer and sidebar | ❌ | ✅ |
+| Shows Antigravity command descriptions and **Outside of sandbox** badges | ❌ | ✅ |
+| Can block native subagent approvals and direct delegation to BB threads | ❌ | ✅ |
+| Groups CLI work modes into one **Plan / Build** selector | ❌ | ✅ |
+| Provides plugin settings for the CLI sandbox and automatic approval in Accept edits | ❌ | ✅ |
+| Lists skills from `~/.gemini/antigravity-cli/skills` in the picker | ❌ | ✅ |
+| Declares the `max` reasoning level for models that offer it | ❌ | ✅ |
+| Verifies a transcript checkpoint after `/compact` | ❌ | ✅ |
+| Streams replies, shows tool approvals, and supports `/compact` | ✅ | ✅ |
+| Finds personal, project, and enabled CLI plugin skills | ✅ | ✅ |
+| Sends native system instructions when the CLI supports them | ✅ | ✅ |
+| Supports the CLI Full access flag | ✅ | ✅ |
+| Supports Fast when the model and CLI offer it | ✅ | ✅ |
+
+With native subagents disabled, Antigravity CLI keeps Full access approvals in the BB bridge so it can deny subagent requests.
+
+**Version note.** Compared with plugin v0.1.19, this checkout adds broader skill discovery, native system instructions, the CLI Full access flag, and service-tier selection. Both providers can now append BB instructions to the native system prompt when the CLI supports it. Fast requires a model and CLI session that offer it. [BB provider definition](https://github.com/get-bb/bb/blob/fff20fa0c690325db8268112f86238a78378ffef/plugins/provider-acp/src/known-agents.ts) | [Plugin capability details](docs/FEATURES.md)
+
+To keep BB's built-in provider and add quota reporting, select `builtin` and leave **Enable usage reporting** on. To compare the two providers in new threads, select `both`. [Provider settings](#settings)
+
 ## Getting started
 
 ### 1. Prepare the agent host
 
-You need BB 0.48 or later, Node.js 22 or later, and an eligible Antigravity account. Antigravity quota and charges apply.
+You need BB 0.51 or later, Node.js 22 or later, and an eligible Antigravity account. Antigravity quota and charges apply.
 
 Install the standalone Antigravity CLI (`agy`) on the machine where the agent runs. If you use a remote agent host, install it there. Use version 1.5.0 or later for ACP. [Google's CLI installation instructions](https://antigravity.google/docs/getting-started?tab=cli)
 
@@ -99,7 +127,7 @@ Planning and permissions are separate controls:
 | Work mode | Plan | Selects the CLI's native Plan mode. Use it to research and outline a task. |
 | Work mode | Build | Implement the task using native Accept edits behavior and the selected BB permission policy. |
 | Permissions | Accept edits | Uses native Accept edits behavior; remaining ACP approval requests are presented in BB unless automatic approval is enabled. |
-| Permissions | Full access | BB's shared bridge automatically approves ACP permission requests. |
+| Permissions | Full access | The CLI starts with `--dangerously-skip-permissions`. When native subagents are disabled, BB retains the bridge approval path. |
 
 Choose **Build** or **Plan** in the **Mode** selector. Build is the default. The CLI's combined Default / Accept edits / Plan selector is replaced by these two work modes, so editing permissions are no longer repeated there. BB's Auto permission mode is unsupported by the shared ACP bridge.
 
@@ -248,6 +276,6 @@ The plugin and provider ID is `antigravity-cli`. This is a separate community in
 
 ## Native skills
 
-BB discovers skills in workspace `.agents/skills` and legacy `.agent/skills`, and in personal `~/.gemini/antigravity-cli/skills`, `~/.gemini/skills`, and `~/.gemini/config/skills`. Installed CLI plugin skill directories are not yet resolved into BB's picker. See [Antigravity skills](https://antigravity.google/docs/skills).
+BB discovers skills in workspace `.agents/skills` and legacy `.agent/skills`, including ancestor directories up to the Git root. Personal directories include `~/.agents/skills`, `~/.gemini/antigravity-cli/skills`, `~/.gemini/skills`, and `~/.gemini/config/skills`. The picker also includes skills from enabled personal and project Antigravity plugins. See [Antigravity skills](https://antigravity.google/docs/skills).
 
 The provider uses the Antigravity mark in BB's model selector, rendered in one color to follow the theme. The plugin page uses the color mark. See [asset attribution](assets/README.md).

@@ -23,6 +23,7 @@
     "dialect.ts",
     "prompt-mode.ts",
     "mode-controls.ts",
+    "native-roots.ts",
     "usage.ts",
     "dist/*.js",
     "dist/*.css",
@@ -37,8 +38,8 @@
     "skills"
   ],
   "engines": {
-    "bb": ">=0.48",
-    "bbPluginSdk": ">=0.6.104 <0.7",
+    "bb": ">=0.51",
+    "bbPluginSdk": ">=0.6.216 <0.7",
     "node": ">=22"
   },
   "bb": {
@@ -66,7 +67,7 @@
     "smoke": "node scripts/smoke.mjs"
   },
   "dependencies": {
-    "@get-bb/plugin-sdk": "0.6.205",
+    "@get-bb/plugin-sdk": "0.6.216",
     "zod": "^4.6.7"
   },
   "devDependencies": {

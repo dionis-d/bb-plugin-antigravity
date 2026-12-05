@@ -1,12 +1,19 @@
 import { createInterface } from 'node:readline';
+import assert from 'node:assert/strict';
+const nativePrompt = process.env.FAKE_NATIVE_PROMPT === 'true';
+const instructions = 'Synthetic workspace instructions';
 const send = message => process.stdout.write(JSON.stringify(message) + '\n');
 const reply = (id, result) => send({ jsonrpc: '2.0', id, result });
 let promptId;
 createInterface({ input: process.stdin }).on('line', line => {
   const m = JSON.parse(line);
-  if (m.method === 'initialize') reply(m.id, { protocolVersion: 1, agentCapabilities: { loadSession: true }, agentInfo: { name: 'fake', version: '1' } });
-  if (m.method === 'session/new') reply(m.id, { sessionId: 'fake-session' });
+  if (m.method === 'initialize') reply(m.id, { protocolVersion: 1, agentCapabilities: { loadSession: true, _meta: { antigravity: { systemPrompt: { append: nativePrompt } } } }, agentInfo: { name: 'fake', version: '1' } });
+  if (m.method === 'session/new') {
+    assert.equal(m.params._meta?.antigravity?.systemPrompt?.append, nativePrompt ? instructions : undefined);
+    reply(m.id, { sessionId: 'fake-session' });
+  }
   if (m.method === 'session/prompt') {
+    if (!promptId) assert.equal(JSON.stringify(m.params.prompt).includes(instructions), !nativePrompt);
     promptId = m.id;
     const promptText = Array.isArray(m.params?.prompt) ? m.params.prompt.map(p => p.text || '').join('\n') : '';
     if (promptText.includes('subagent-test')) {

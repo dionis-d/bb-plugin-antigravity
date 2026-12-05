@@ -25,7 +25,7 @@ const wait = async predicate => {
   }
   throw new Error('Timed out: ' + JSON.stringify(messages));
 };
-const options = { permissionMode: 'accept-edits', permissionScope: 'workspace', approvalReviewer: 'user', permissionEscalation: 'ask', providerOptions: { autoApprove: enabled, acpLaunchSpec: { displayName: 'Fake', command: process.execPath, args: [fileURLToPath(new URL('./fake-acp.mjs', import.meta.url))], env: {} } } };
+const options = { instructions: 'Synthetic workspace instructions', permissionMode: 'accept-edits', permissionScope: 'workspace', approvalReviewer: 'user', permissionEscalation: 'ask', providerOptions: { autoApprove: enabled, acpLaunchSpec: { displayName: 'Fake', command: process.execPath, args: [fileURLToPath(new URL('./fake-acp.mjs', import.meta.url))], env: { FAKE_NATIVE_PROMPT: String(enabled) } } } };
 try {
   send(1, 'initialize', { protocolVersion: 1, client: { name: 'test', version: '1' } });
   assert.ok((await wait(m => m.id === 1)).result);

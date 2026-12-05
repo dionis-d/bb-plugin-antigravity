@@ -1,5 +1,7 @@
 import { experimental_acpLaunchSpecSchema, experimental_acpProviderBridge } from "@get-bb/plugin-sdk/provider-bridge/acp";
-import { experimental_defineHostEntry } from "@get-bb/plugin-sdk/host";
+import { experimental_defineHostEntry, experimental_nativeRootsHostContract } from "@get-bb/plugin-sdk/host";
+import { homedir } from "node:os";
+import { resolvePluginSkills } from "./native-roots.ts";
 import {
   threadStartParamsSchema,
   threadResumeParamsSchema,
@@ -16,8 +18,10 @@ import { resolveAntigravityLaunchSpec } from "./cli.ts";
 import { createCompactionVerifier } from "./compaction.ts";
 
 export default experimental_defineHostEntry({
-  contract: antigravityUsageHostContract,
+  contract: { ...antigravityUsageHostContract, ...experimental_nativeRootsHostContract },
   handlers: {
+    resolveNativeRoots: ({ providerId, cwd }) =>
+      providerId === "antigravity-cli" ? resolvePluginSkills(homedir(), cwd) : {},
     readUsage: async (_, ctx) => readAntigravityProviderUsage({ cwd: ctx?.experimental_paths?.tempDir }),
   },
 });

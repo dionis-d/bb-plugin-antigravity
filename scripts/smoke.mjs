@@ -64,7 +64,19 @@ try {
     console.log('Native Plan/Build mode transitions passed.');
   }
   if (process.argv.includes('--features')) {
-    const second = await request('session/new', { cwd, mcpServers: [] });
+    const append = initialized.agentCapabilities?._meta?.antigravity?.systemPrompt?.append === true;
+    const second = await request('session/new', {
+      cwd, mcpServers: [],
+      ...(append ? { _meta: { antigravity: { systemPrompt: { append: 'Synthetic smoke test instructions.' } } } } : {}),
+    });
+    if (append) console.log('CLI accepted native system instructions at session creation.');
+    const fast = session.configOptions?.find(option => option.id === 'fast' && option.type === 'select');
+    if (fast?.options?.some(option => option.value === 'true')) {
+      await request('session/set_config_option', { sessionId: session.sessionId, configId: 'fast', value: 'true' });
+      console.log('CLI accepted Fast service tier.');
+    } else {
+      console.log('This session did not offer a Fast service tier.');
+    }
     assert.notEqual(session.sessionId, second.sessionId);
     await request('session/load', { sessionId: session.sessionId, cwd, mcpServers: [] });
     console.log('Independent sessions and session load passed.');
