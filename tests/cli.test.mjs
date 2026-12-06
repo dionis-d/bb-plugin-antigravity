@@ -286,9 +286,13 @@ test('executable discovery uses the host PATH despite session overrides', t => {
 });
 
 test('the host rejects legacy routed sessions before forwarding work to ACP', () => {
-  const params = { threadId: 'legacy-thread', providerThreadId: 'antigravity-profile:1:synthetic' };
-  const methods = ['thread/resume', 'turn/start', 'turn/steer'];
-  const responses = callBridge(methods.map(method => ({ method, params })));
+  const methods = ['thread/resume', 'thread/fork', 'turn/start', 'turn/steer'];
+  const responses = callBridge(methods.map(method => ({
+    method,
+    params: method === 'thread/fork'
+      ? { threadId: 'legacy-thread', sourceProviderThreadId: 'antigravity-profile:1:synthetic' }
+      : { threadId: 'legacy-thread', providerThreadId: 'antigravity-profile:1:synthetic' },
+  })));
   for (const response of responses.values()) {
     assert.equal(response.error?.message, 'Antigravity profile routing was removed. Start a new Antigravity thread.');
   }
@@ -296,13 +300,14 @@ test('the host rejects legacy routed sessions before forwarding work to ACP', ()
 
 test('the host rejects profile flags in session launch arguments', () => {
   const profileArgs = [['--gemini-dir', 'synthetic'], ['--app_data_dir=synthetic']];
-  const responses = callBridge(profileArgs.map(args => ({
-    method: 'thread/start',
+  const responses = callBridge(['thread/start', 'thread/fork'].flatMap(method => profileArgs.map(args => ({
+    method,
     params: {
       threadId: 'new-thread',
+      ...(method === 'thread/fork' ? { sourceProviderThreadId: 'source-session' } : {}),
       options: { providerOptions: { acpLaunchSpec: { command: process.execPath, args: ['acp', ...args] } } },
     },
-  })));
+  }))));
   for (const response of responses.values()) {
     assert.equal(response.error?.message, 'Antigravity profile overrides are no longer supported.');
   }

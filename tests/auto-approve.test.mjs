@@ -46,5 +46,16 @@ test('approval is opt-in, isolated by thread and honors denied escalation', () =
   start('no-subagents', true, 'ask', { subagentsDisabled: true });
   assert.equal(interceptApproval(request('no-subagents', approval('tool_use', ['allow_once'], 'invoke_subagent'))), false);
   assert.equal(interceptApproval(request('no-subagents', approval('tool_use', ['allow_once'], 'regular_tool'))), true);
+
+  rememberApprovalSetting({
+    method: 'thread/fork',
+    params: { threadId: 'forked-enabled', sourceProviderThreadId: 'session', cwd: process.cwd(), instructionMode: 'append', options: options(true) },
+  });
+  rememberApprovalSetting({
+    method: 'thread/fork',
+    params: { threadId: 'forked-denied', sourceProviderThreadId: 'session', cwd: process.cwd(), instructionMode: 'append', options: options(true, 'deny') },
+  });
+  assert.equal(interceptApproval(request('forked-enabled', approval('tool_use'))), true);
+  assert.equal(interceptApproval(request('forked-denied', approval('tool_use'))), false);
 });
 

@@ -41,6 +41,7 @@ Both providers use the same installed Antigravity CLI and sign-in. A check (✅)
 | Lists skills from `~/.gemini/antigravity-cli/skills` in the picker | ❌ | ✅ |
 | Declares the `max` reasoning level for models that offer it | ❌ | ✅ |
 | Verifies a transcript checkpoint after `/compact` | ❌ | ✅ |
+| Forks threads from the latest turn when the CLI supports it | ❌ | ✅ |
 | Streams replies, shows tool approvals, and supports `/compact` | ✅ | ✅ |
 | Finds personal, project, and enabled CLI plugin skills | ✅ | ✅ |
 | Sends native system instructions when the CLI supports them | ✅ | ✅ |
@@ -49,7 +50,7 @@ Both providers use the same installed Antigravity CLI and sign-in. A check (✅)
 
 With native subagents disabled, Antigravity CLI keeps Full access approvals in the BB bridge so it can deny subagent requests.
 
-**Version note.** Compared with plugin v0.1.19, this checkout adds broader skill discovery, native system instructions, the CLI Full access flag, and service-tier selection. Both providers can now append BB instructions to the native system prompt when the CLI supports it. Fast requires a model and CLI session that offer it. [BB provider definition](https://github.com/get-bb/bb/blob/fff20fa0c690325db8268112f86238a78378ffef/plugins/provider-acp/src/known-agents.ts) | [Plugin capability details](docs/FEATURES.md)
+**Version note.** Compared with plugin v0.1.19, this checkout adds latest-turn thread forking, broader skill discovery, native system instructions, the CLI Full access flag, and service-tier selection. Both providers can now append BB instructions to the native system prompt when the CLI supports it. Fast requires a model and CLI session that offer it. [BB provider definition](https://github.com/get-bb/bb/blob/fff20fa0c690325db8268112f86238a78378ffef/plugins/provider-acp/src/known-agents.ts) | [Plugin capability details](docs/FEATURES.md)
 
 To keep BB's built-in provider and add quota reporting, select `builtin` and leave **Enable usage reporting** on. To compare the two providers in new threads, select `both`. [Provider settings](#settings)
 
@@ -177,7 +178,7 @@ See the [capability comparison](docs/FEATURES.md) for verified features and rema
 
 Use `/compact` after a conversation turn to reduce its context. BB confirms completion from the new checkpoint in the local Antigravity transcript.
 
-Automatic CLI installation, conversation forking, and native thread archive/rename synchronization are not advertised. The plugin depends on your installed CLI and the shared BB ACP bridge.
+Automatic CLI installation, checkpoint forking, and native thread archive/rename synchronization are not advertised. Latest-turn forking requires a CLI that advertises `session/fork`. The plugin depends on your installed CLI and the shared BB ACP bridge.
 
 ## Troubleshooting
 
