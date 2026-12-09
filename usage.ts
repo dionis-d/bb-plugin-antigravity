@@ -204,6 +204,12 @@ function isExpiredFailure(text: string): boolean {
   );
 }
 
+function isLocationEligibilityFailure(text: string): boolean {
+  return /eligibility check failed:[^\n]*not (?:currently )?available in your location/i.test(text);
+}
+
+const locationUsageMessage = "Antigravity CLI cannot report usage for this account in its current location.";
+
 export async function readAntigravityProviderUsage(options?: {
   command?: string;
   cwd?: string;
@@ -241,6 +247,9 @@ export async function readAntigravityProviderUsage(options?: {
     if (usage.status === "error" && isExpiredFailure(combined)) {
       return { supported: true, usage: { status: "expired" } };
     }
+    if (usage.status === "error" && isLocationEligibilityFailure(combined)) {
+      return { supported: true, usage: { status: "error", message: locationUsageMessage, planLabel: null, accountEmail: null } };
+    }
     return normalized;
   } catch (error) {
     if (error && typeof error === "object" && "code" in error && error.code === "ENOENT") {
@@ -260,7 +269,7 @@ export async function readAntigravityProviderUsage(options?: {
       supported: true,
       usage: {
         status: "error",
-        message: "Antigravity CLI usage could not be collected.",
+        message: isLocationEligibilityFailure(combined) ? locationUsageMessage : "Antigravity CLI usage could not be collected.",
         planLabel: null,
         accountEmail: null,
       },
