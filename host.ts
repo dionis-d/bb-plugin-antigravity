@@ -13,7 +13,7 @@ import { createBackgroundTaskTracker, defaultBackgroundTaskStatePath } from "./b
 import { ANTIGRAVITY_ACP_DIALECT_ID, applyThreadCommandDescriptions, onToolUpdate, registerAntigravityAcpDialect } from "./dialect.ts";
 import { modeControlOutput } from "./mode-controls.ts";
 import { mapPromptMode } from "./prompt-mode.ts";
-import { interceptSubagentApproval, isSubagentApprovalForDisabledThread, transformSubagentRequest } from "./subagents.ts";
+import { interceptSubagentApproval, isSubagentApprovalForDisabledThread, transformSubagentRequest, usesRestrictedFullAccess } from "./subagents.ts";
 import { antigravityUsageHostContract, readAntigravityProviderUsage } from "./usage.ts";
 import { resolveAntigravityLaunchSpec } from "./cli.ts";
 import { createCompactionVerifier } from "./compaction.ts";
@@ -180,7 +180,7 @@ export function interceptApproval(line: string): boolean {
   if (isSubagentApprovalForDisabledThread(message)) return false;
   if (message?.jsonrpc !== "2.0" || message.method !== "interaction/request" ||
       (typeof message.id !== "string" && typeof message.id !== "number") ||
-      !autoApproveThreads.get(message.params?.threadId)) return false;
+      !(autoApproveThreads.get(message.params?.threadId) || usesRestrictedFullAccess(message.params?.threadId))) return false;
   const payload = message.params?.payload;
   if (payload?.kind !== "approval" || typeof payload.subject?.itemId !== "string" ||
       !["command", "file_change", "tool_use"].includes(payload.subject.kind) ||
@@ -266,7 +266,7 @@ export const experimental_providerBridge = {
       ? withDefaults
       : { line: JSON.stringify(inbound.request), parsed: inbound.request };
     const subagentTransformed = transformSubagentRequest(routed.line, routed.parsed);
-    rememberApprovalSetting(subagentTransformed.parsed);
+    rememberApprovalSetting(routed.parsed);
     const closeDeltas = inbound.deltas;
     if (closeDeltas.length > 0) {
       const stopThreadId = (subagentTransformed.parsed as Record<string, any> | null)?.params?.threadId;

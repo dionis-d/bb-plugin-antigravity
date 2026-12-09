@@ -1,4 +1,4 @@
-import { threadStartParamsSchema, threadResumeParamsSchema, threadForkParamsSchema, turnStartParamsSchema } from "@get-bb/plugin-sdk/provider-bridge";
+import { threadStartParamsSchema, threadResumeParamsSchema, threadForkParamsSchema, turnStartParamsSchema, turnSteerParamsSchema } from "@get-bb/plugin-sdk/provider-bridge";
 import { experimental_acpProviderBridge } from "@get-bb/plugin-sdk/provider-bridge/acp";
 
 export const ANTIGRAVITY_SUBAGENT_TOOLS: ReadonlySet<string> = new Set(["invoke_subagent", "define_subagent", "manage_subagents", "send_message"]);
@@ -29,9 +29,17 @@ function record(value: unknown): Record<string, any> | undefined {
 }
 
 export function createSubagentController(options: { replyToBridge?: (line: string) => void } = {}) {
-  const threads = new Map<string, boolean>();
-  function isSubagentsDisabled(threadId: string): boolean { return threads.get(threadId) === false; }
+  const threads = new Map<string, "disabled" | "restricted-full">();
+  function isSubagentsDisabled(threadId: string): boolean { return threads.has(threadId); }
+  function usesRestrictedFullAccess(threadId: string): boolean { return threads.get(threadId) === "restricted-full"; }
   function clearThread(threadId: string): void { threads.delete(threadId); }
+  function snapshotSubagentThread(threadId: string): () => void {
+    const previous = threads.get(threadId);
+    return () => {
+      if (previous === undefined) clearThread(threadId);
+      else threads.set(threadId, previous);
+    };
+  }
   function rememberAndTransformRequest(line: string, parsed?: unknown): { line: string; parsed: unknown; providerSubagentsEnabled: boolean } {
     if (parsed === undefined) { try { parsed = JSON.parse(line); } catch { return { line, parsed: null, providerSubagentsEnabled: true }; } }
     const request = record(parsed);
@@ -45,16 +53,29 @@ export function createSubagentController(options: { replyToBridge?: (line: strin
     const schema = request?.method === "thread/start" ? threadStartParamsSchema
       : request?.method === "thread/resume" ? threadResumeParamsSchema
       : request?.method === "thread/fork" ? threadForkParamsSchema
-      : request?.method === "turn/start" ? turnStartParamsSchema : undefined;
+      : request?.method === "turn/start" ? turnStartParamsSchema
+      : request?.method === "turn/steer" ? turnSteerParamsSchema : undefined;
     if (!schema) return { line, parsed, providerSubagentsEnabled: !isSubagentsDisabled(threadId) };
     const validated = schema.safeParse(params);
     const requestOptions = record(validated.success ? validated.data.options : params?.options);
-    const enabled = resolveProviderSubagentsEnabled(record(requestOptions?.providerOptions), request?.method === "turn/start" ? threads.get(threadId) : undefined);
-    threads.set(threadId, enabled);
-    if (enabled) return { line, parsed, providerSubagentsEnabled: enabled };
+    // A steer can be queued while the current prompt still has pending approvals.
+    const steer = request?.method === "turn/steer";
+    const enabled = steer ? !isSubagentsDisabled(threadId)
+      : resolveProviderSubagentsEnabled(record(requestOptions?.providerOptions), request?.method !== "turn/start" || !isSubagentsDisabled(threadId));
+    if (enabled) {
+      clearThread(threadId);
+      return { line, parsed, providerSubagentsEnabled: enabled };
+    }
     const originalOptions = record(params?.options) ?? {};
     const instructions = mergeSubagentInstructions(typeof originalOptions.instructions === "string" ? originalOptions.instructions : undefined, false);
     const options: Record<string, unknown> = { ...originalOptions, instructions };
+    // The SDK resolves full-mode ACP permissions before emitting an interaction.
+    // Use its reviewable policy and keep the original Full intent for other tools.
+    const restrictedFull = validated.success && validated.data.options.permissionMode === "full";
+    if (!steer || !restrictedFull) threads.set(threadId, restrictedFull ? "restricted-full" : "disabled");
+    if (restrictedFull) {
+      Object.assign(options, { permissionMode: "accept-edits", permissionScope: "workspace", approvalReviewer: "user", permissionEscalation: "ask" });
+    }
     const providerOptions = originalOptions.providerOptions;
     const launch = providerOptions?.acpLaunchSpec;
     if (Array.isArray(launch?.permissionCli?.full) && launch.permissionCli.full.includes("--dangerously-skip-permissions")) {
@@ -75,15 +96,22 @@ export function createSubagentController(options: { replyToBridge?: (line: strin
   function interceptSubagentApproval(line: string): boolean {
     let message: any;
     try { message = JSON.parse(line); } catch { return false; }
-    if (!isBlockedSubagentApproval(message) || !options.replyToBridge) return false;
+    if (!options.replyToBridge || !isSubagentApprovalForDisabledThread(message)) return false;
+    if (!message.params.payload.availableDecisions.includes("deny")) {
+      if (!usesRestrictedFullAccess(message.params.threadId)) return false;
+      options.replyToBridge(JSON.stringify({ jsonrpc: "2.0", id: message.id, error: { code: -32000, message: "Native subagents are disabled for this thread." } }));
+      return true;
+    }
     options.replyToBridge(JSON.stringify({ jsonrpc: "2.0", id: message.id, result: { decision: "deny", grantedPermissions: null } }));
     return true;
   }
-  return { rememberAndTransformRequest, isSubagentsDisabled, isSubagentApprovalForDisabledThread, isBlockedSubagentApproval, interceptSubagentApproval, clearThread };
+  return { rememberAndTransformRequest, isSubagentsDisabled, usesRestrictedFullAccess, isSubagentApprovalForDisabledThread, isBlockedSubagentApproval, interceptSubagentApproval, clearThread, snapshotSubagentThread };
 }
 
 const defaultController = createSubagentController({ replyToBridge: line => queueMicrotask(() => experimental_acpProviderBridge.handleLine(line)) });
 export const transformSubagentRequest = defaultController.rememberAndTransformRequest;
 export const isSubagentsDisabled = defaultController.isSubagentsDisabled;
+export const usesRestrictedFullAccess = defaultController.usesRestrictedFullAccess;
+export const snapshotSubagentThread = defaultController.snapshotSubagentThread;
 export const isSubagentApprovalForDisabledThread = defaultController.isSubagentApprovalForDisabledThread;
 export const interceptSubagentApproval = defaultController.interceptSubagentApproval;
