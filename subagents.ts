@@ -1,4 +1,4 @@
-import { threadStartParamsSchema, threadResumeParamsSchema, turnStartParamsSchema } from "@get-bb/plugin-sdk/provider-bridge";
+import { threadStartParamsSchema, threadResumeParamsSchema, threadForkParamsSchema, turnStartParamsSchema } from "@get-bb/plugin-sdk/provider-bridge";
 import { experimental_acpProviderBridge } from "@get-bb/plugin-sdk/provider-bridge/acp";
 
 export const ANTIGRAVITY_SUBAGENT_TOOLS: ReadonlySet<string> = new Set(["invoke_subagent", "define_subagent", "manage_subagents", "send_message"]);
@@ -42,7 +42,10 @@ export function createSubagentController(options: { replyToBridge?: (line: strin
       clearThread(threadId);
       return { line, parsed, providerSubagentsEnabled: true };
     }
-    const schema = request?.method === "thread/start" ? threadStartParamsSchema : request?.method === "thread/resume" ? threadResumeParamsSchema : request?.method === "turn/start" ? turnStartParamsSchema : undefined;
+    const schema = request?.method === "thread/start" ? threadStartParamsSchema
+      : request?.method === "thread/resume" ? threadResumeParamsSchema
+      : request?.method === "thread/fork" ? threadForkParamsSchema
+      : request?.method === "turn/start" ? turnStartParamsSchema : undefined;
     if (!schema) return { line, parsed, providerSubagentsEnabled: !isSubagentsDisabled(threadId) };
     const validated = schema.safeParse(params);
     const requestOptions = record(validated.success ? validated.data.options : params?.options);

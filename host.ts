@@ -5,6 +5,7 @@ import { resolvePluginSkills } from "./native-roots.ts";
 import {
   threadStartParamsSchema,
   threadResumeParamsSchema,
+  threadForkParamsSchema,
   turnStartParamsSchema,
 } from "@get-bb/plugin-sdk/provider-bridge";
 import type { ProviderHealthResult, ProviderInstallationStatus } from "@get-bb/plugin-sdk/provider-bridge";
@@ -98,10 +99,10 @@ const commandDescriptionsThreads = new Map<string, boolean>();
 function unsupportedSessionMessage(request: Record<string, any> | null): string | undefined {
   const method = request?.method;
   const params = request?.params;
-  if (method === "thread/fork") return "Antigravity does not support forking threads.";
-  if (method !== "thread/start" && method !== "thread/resume" && method !== "turn/start" && method !== "turn/steer") return;
+  if (method !== "thread/start" && method !== "thread/resume" && method !== "thread/fork" && method !== "turn/start" && method !== "turn/steer") return;
 
-  if (typeof params?.providerThreadId === "string" && params.providerThreadId.startsWith("antigravity-profile:")) {
+  const providerThreadId = method === "thread/fork" ? params?.sourceProviderThreadId : params?.providerThreadId;
+  if (typeof providerThreadId === "string" && providerThreadId.startsWith("antigravity-profile:")) {
     return "Antigravity profile routing was removed. Start a new Antigravity thread.";
   }
   const args = params?.options?.providerOptions?.acpLaunchSpec?.args;
@@ -122,6 +123,7 @@ export function rememberApprovalSetting(request: any) {
   }
   const schema = request?.method === "thread/start" ? threadStartParamsSchema
     : request?.method === "thread/resume" ? threadResumeParamsSchema
+    : request?.method === "thread/fork" ? threadForkParamsSchema
     : request?.method === "turn/start" ? turnStartParamsSchema : null;
   const parsed = schema?.safeParse(request.params);
   if (parsed?.success) {

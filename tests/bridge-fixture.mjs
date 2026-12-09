@@ -25,7 +25,7 @@ const wait = async predicate => {
   }
   throw new Error('Timed out: ' + JSON.stringify(messages));
 };
-const options = { instructions: 'Synthetic workspace instructions', permissionMode: 'accept-edits', permissionScope: 'workspace', approvalReviewer: 'user', permissionEscalation: 'ask', providerOptions: { autoApprove: enabled, acpLaunchSpec: { displayName: 'Fake', command: process.execPath, args: [fileURLToPath(new URL('./fake-acp.mjs', import.meta.url))], env: { FAKE_NATIVE_PROMPT: String(enabled) } } } };
+const options = { instructions: 'Synthetic workspace instructions', permissionMode: 'accept-edits', permissionScope: 'workspace', approvalReviewer: 'user', permissionEscalation: 'ask', providerOptions: { autoApprove: enabled, acpLaunchSpec: { displayName: 'Fake', command: process.execPath, args: [fileURLToPath(new URL('./fake-acp.mjs', import.meta.url))], env: { FAKE_NATIVE_PROMPT: String(enabled), FAKE_FORK: String(enabled) } } } };
 try {
   send(1, 'initialize', { protocolVersion: 1, client: { name: 'test', version: '1' } });
   assert.ok((await wait(m => m.id === 1)).result);
@@ -58,6 +58,35 @@ try {
       options: subagentOptions,
     });
     await wait(m => JSON.stringify(m).includes('\\"optionId\\":\\"no\\"'));
+    send(5, 'thread/fork', {
+      threadId: 'forked-thread',
+      sourceProviderThreadId: started.result.providerThreadId,
+      cwd: process.cwd(),
+      instructionMode: 'append',
+      options,
+    });
+    const forked = await wait(m => m.id === 5);
+    assert.equal(forked.result?.providerThreadId, 'fake-fork-session');
+    send(6, 'thread/fork', {
+      threadId: 'checkpoint-fork',
+      sourceProviderThreadId: started.result.providerThreadId,
+      sourceProviderCheckpointId: 'cp-1',
+      cwd: process.cwd(),
+      instructionMode: 'append',
+      options,
+    });
+    const checkpointFork = await wait(m => m.id === 6);
+    assert.match(checkpointFork.error?.message ?? '', /only tip forks are supported/i);
+  } else {
+    send(5, 'thread/fork', {
+      threadId: 'unsupported-fork',
+      sourceProviderThreadId: started.result.providerThreadId,
+      cwd: process.cwd(),
+      instructionMode: 'append',
+      options,
+    });
+    const unsupportedFork = await wait(m => m.id === 5);
+    assert.match(unsupportedFork.error?.message ?? '', /does not advertise session\/fork support/i);
   }
 
   if (!enabled) {

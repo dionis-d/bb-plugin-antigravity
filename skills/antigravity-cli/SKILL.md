@@ -73,5 +73,5 @@ bb settings usage --refresh --json
 ## Limits
 
 - Run `bb thread compact` on an idle thread with conversation history. The plugin checks the session transcript for a new checkpoint.
-- Session fork/rewind (`fork: "none"`) and native thread archive/rename are not supported.
+- Latest-turn thread forking (`fork: "tip"`) uses ACP `session/fork` when the CLI advertises it. Checkpoint forking, rewind, and native thread archive/rename are not supported.
 - Native skills are indexed from workspace `.agents/skills` and `.agent/skills`, including project ancestors, enabled CLI plugins, and user `~/.agents/skills`, `~/.gemini/antigravity-cli/skills`, `~/.gemini/skills`, and `~/.gemini/config/skills`.

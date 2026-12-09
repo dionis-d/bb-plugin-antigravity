@@ -29,7 +29,7 @@ A signed-in Linux test of the plugin from this repository is still pending. For 
 | Native skills in BB picker | Declared workspace and personal skill directories |
 | Separate child sessions | Distinct ACP session IDs verified; actual concurrent agent work not tested |
 | Existing session load | Native session/load verified; full BB restart recovery not tested |
-| Session fork/rewind | Disabled: CLI initialize does not advertise session/fork |
+| Session fork/rewind | Latest-turn forking via `session/fork` when the CLI advertises it; checkpoint forking and rewind are unsupported |
 | Manual compaction | Run `/compact` after a conversation turn. The bridge checks the local CLI transcript for a new system checkpoint before it reports success. Verified with CLI 1.5.18 on Windows. |
 | Subscription quota/usage | Supported via `agy -p "/usage" --output-format json` and `provider-usage.v1` |
 | Native archive/rename | Disabled: bridge does not implement these operations |
