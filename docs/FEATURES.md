@@ -14,6 +14,12 @@ A signed-in Linux test of the plugin from this repository is still pending. For 
 
 ## Features
 
+**Latest-turn forks.** BB can show **Fork into new thread** on a host with an older CLI. When you fork, the ACP bridge starts the CLI on that host and checks its initialize response. If the CLI omits `session/fork`, the fork fails. After a CLI upgrade or downgrade, the next fork uses the new response. [ACP handshake and fork check](https://github.com/get-bb/bb/blob/54a959fe183daecb4c3c6726efdf62c78bcbb31a/packages/provider-bridge-acp/src/bridge/bridge.ts#L2744-L2765)
+
+SDK 0.6.219 and 0.6.245 declare fork support once per provider. The Fork menu reads that declaration. The server checks the same provider ID for `bb thread fork` before it resolves the source environment. The bridge can narrow support during dispatch. Its response cannot change the menu for one host or thread. [SDK 0.6.219 Fork menu](https://github.com/get-bb/bb/blob/4a18c2aa5f0092ea1baeb7f3571359a992f16bc3/apps/app/src/core-contributions/message-actions.ts#L73-L85) · [SDK 0.6.245 Fork menu](https://github.com/get-bb/bb/blob/54a959fe183daecb4c3c6726efdf62c78bcbb31a/apps/app/src/core-contributions/message-actions.ts#L73-L85) · [Server fork request](https://github.com/get-bb/bb/blob/54a959fe183daecb4c3c6726efdf62c78bcbb31a/apps/server/src/services/threads/thread-fork.ts#L33-L43) · [Bridge dispatch](https://github.com/get-bb/bb/blob/54a959fe183daecb4c3c6726efdf62c78bcbb31a/packages/agent-runtime/src/bridge-protocol-adapter.ts#L341-L354)
+
+BB's built-in ACP provider probes the host when a thread runs. It stores a negative result under the agent ID and registers the provider again. Applying that result here would also hide Fork on hosts with a newer CLI. This plugin keeps the shared `tip` declaration. [Built-in probe and registration](https://github.com/get-bb/bb/blob/54a959fe183daecb4c3c6726efdf62c78bcbb31a/plugins/provider-acp/server.ts#L151-L184)
+
 | Feature | Current integration |
 | --- | --- |
 | Streaming, tools, approvals | Shared BB ACP bridge + custom `antigravity` ACP dialect |
@@ -29,7 +35,7 @@ A signed-in Linux test of the plugin from this repository is still pending. For 
 | Native skills in BB picker | Declared workspace and personal skill directories |
 | Separate child sessions | Distinct ACP session IDs verified; actual concurrent agent work not tested |
 | Existing session load | Native session/load verified; full BB restart recovery not tested |
-| Session fork/rewind | The plugin declares `fork: "tip"`. A latest-turn fork requires the CLI to advertise `session/fork`. Direct ACP does not support a fork from an earlier turn or a rewind. |
+| Session fork | Fork from the latest completed turn when the source host's CLI advertises `session/fork`. Earlier-turn forks and rewind require additional ACP support. |
 | Manual compaction | Run `/compact` after a conversation turn. The bridge checks the local CLI transcript for a new system checkpoint before it reports success. Verified with CLI 1.5.18 on Windows. |
 | Subscription quota/usage | Supported via `agy -p "/usage" --output-format json` and `provider-usage.v1` |
 | Native archive/rename | Disabled: bridge does not implement these operations |

@@ -1,7 +1,10 @@
 import { createInterface } from 'node:readline';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 const nativePrompt = process.env.FAKE_NATIVE_PROMPT === 'true';
-const forkSupported = process.env.FAKE_FORK === 'true';
+const forkSupported = (process.env.FAKE_FORK_FILE
+  ? readFileSync(process.env.FAKE_FORK_FILE, 'utf8')
+  : process.env.FAKE_FORK) === 'true';
 const instructions = 'Synthetic workspace instructions';
 const send = message => process.stdout.write(JSON.stringify(message) + '\n');
 const reply = (id, result) => send({ jsonrpc: '2.0', id, result });

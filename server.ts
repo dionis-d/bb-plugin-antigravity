@@ -149,6 +149,7 @@ export default async function antigravity(bb: BbPluginApi) {
     capabilities: {
       supportsServiceTier: true,
       supportsNativeUserQuestion: false,
+      // BB reads this declaration across all hosts. The ACP bridge checks each fork's CLI handshake.
       fork: "tip",
       supportsManualCompaction: true,
       supportsThreadArchive: false,

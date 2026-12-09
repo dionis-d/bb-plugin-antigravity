@@ -186,7 +186,7 @@ See the [capability comparison](docs/FEATURES.md) for verified features and rema
 
 Use `/compact` after a conversation turn to reduce its context. BB confirms completion from the new checkpoint in the local Antigravity transcript.
 
-Automatic CLI installation, checkpoint forking, and native thread archive/rename synchronization are not advertised. Latest-turn forking requires a CLI that advertises `session/fork`. The plugin depends on your installed CLI and the shared BB ACP bridge.
+Automatic CLI installation, checkpoint forking, and native thread archive/rename synchronization are not advertised. BB can show Fork on every host. A latest-turn fork succeeds only if the CLI on the source host advertises `session/fork`. [Fork availability](docs/FEATURES.md#features)
 
 ## Troubleshooting
 
