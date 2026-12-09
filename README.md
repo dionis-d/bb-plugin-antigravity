@@ -41,7 +41,7 @@ Both providers use the same installed Antigravity CLI and sign-in. A check (✅)
 | Lists skills from `~/.gemini/antigravity-cli/skills` in the picker | ❌ | ✅ |
 | Declares the `max` reasoning level for models that offer it | ❌ | ✅ |
 | Verifies a transcript checkpoint after `/compact` | ❌ | ✅ |
-| Forks threads from the latest turn when the CLI supports it | ❌ | ✅ |
+| Forks threads from the latest turn when the CLI supports it | ❌ in 0.51.0. Added later in [get-bb/bb#9124](https://github.com/get-bb/bb/pull/9124). | ✅ |
 | Streams replies, shows tool approvals, and supports `/compact` | ✅ | ✅ |
 | Finds personal, project, and enabled CLI plugin skills | ✅ | ✅ |
 | Sends native system instructions when the CLI supports them | ✅ | ✅ |
@@ -178,7 +178,7 @@ A latest-turn fork starts a separate thread with the conversation through the la
 
 The fork itself does not copy or restore workspace files. If both threads edit the same checkout, each sees the other's file changes. Use separate Git worktrees if the two designs need independent edits.
 
-Sunny Modi (@sunnymodi21) contributed the original ACP fork support. [PR #72 changes](https://github.com/ols-md/bb-plugin-antigravity/pull/72/changes)
+Sunny Modi (@sunnymodi21) contributed the original ACP fork support. [PR #72 changes](https://github.com/dionis-d/bb-plugin-antigravity/pull/72/changes)
 
 ## Limitations
 
