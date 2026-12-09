@@ -275,6 +275,14 @@ The smoke check creates a real CLI session in a temporary workspace and verifies
 npm run smoke -- --prompt
 ```
 
+To test conversation recall on a signed-in CLI, run this optional check. It sends six model prompts and uses subscription quota.
+
+```sh
+node --experimental-strip-types scripts/smoke-fork-recall.mjs
+```
+
+The check passed on Windows with `agy` 1.5.27. After the plugin bridge restarted, both threads recalled the code from before the fork. Each also recalled its own later code and reported the other thread's code as unknown. The check cleaned up both test sessions.
+
 See [review notes](docs/REVIEW.md) and the [release checklist](docs/RELEASE.md) before publishing. Published npm packages exclude source maps because they can contain local build paths.
 
 ## License
