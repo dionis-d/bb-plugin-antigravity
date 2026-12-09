@@ -60,6 +60,28 @@ try {
     await wait(m => JSON.stringify(m).includes('\\"optionId\\":\\"no\\"'));
   }
 
+  if (!enabled) {
+    await wait(m => m.params?.deltas?.some(d => d.kind === 'turn.boundary'));
+    for (const [index, scenario] of ['quota-test', 'denial-test'].entries()) {
+      messages.length = 0;
+      send(5 + index, 'turn/start', { threadId: 'thread', providerThreadId: started.result.providerThreadId,
+        clientRequestId: ['creq_456789abcd', 'creq_56789abcde'][index], input: [{ type: 'text', text: scenario }], options });
+      if (scenario === 'denial-test') {
+        const request = await wait(m => m.method === 'interaction/request');
+        bridge.handleLine(JSON.stringify({ jsonrpc: '2.0', id: request.id, result: { decision: 'deny', grantedPermissions: null } }));
+      }
+      await wait(m => m.params?.deltas?.some(d => d.kind === 'turn.boundary'));
+      const deltas = messages.flatMap(m => m.params?.deltas || []);
+      if (scenario === 'quota-test') {
+        assert.equal(deltas.find(d => d.kind === 'turn.boundary').status, 'failed', JSON.stringify(deltas));
+        assert.equal(deltas.find(d => d.kind === 'provider.error').errorInfo.category, 'rate-limit');
+        assert.ok(deltas.find(d => d.kind === 'provider.rateLimits').rateLimits.windows[0].resetsAtMs > Date.now());
+      } else {
+        assert.ok(deltas.some(d => d.kind === 'item.textClose' && d.text === 'Permission to run the command was denied.'), JSON.stringify(messages));
+      }
+    }
+  }
+
   bridge.onClose?.();
   originalWrite('verified\n');
 } catch (error) {

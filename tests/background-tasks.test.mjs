@@ -1235,6 +1235,25 @@ test('no injection for turns without empty-output failures or with agent text', 
   const injected = injectedMessage(stdout(tr, 't', failedEmptyCommand(), thinking, boundary()));
   assert.ok(injected); assert.match(injected.text, /without a response/);
 });
+test('only the matching denied command explains a silent turn and resets the failure streak', t => {
+  const tr = tracker(t);
+  const requestApproval = itemId => {
+    tr.processStdoutLine(JSON.stringify({ method: 'interaction/request', id: 7,
+      params: { threadId: 't', payload: { kind: 'approval', subject: { kind: 'command', itemId } } } }));
+    tr.handleInboundRequest({ id: 7, result: { decision: 'deny' } });
+  };
+  requestApproval('other');
+  assert.match(injectedMessage(stdout(tr, 't', failedEmptyCommand(), boundary())).text, /reload/);
+  requestApproval('call:failed-cmd');
+  assert.match(injectedMessage(stdout(tr, 't', failedEmptyCommand(), boundary())).text, /was denied/);
+  const next = injectedMessage(stdout(tr, 't', failedEmptyCommand(), boundary())).text;
+  assert.match(next, /reload/);
+  assert.doesNotMatch(next, /consecutive/);
+  requestApproval('call:failed-cmd');
+  const explained = [failedEmptyCommand(), visibleAgentText('I needed permission'), boundary()];
+  assert.deepEqual(stdout(tr, 't', ...explained), explained);
+});
+
 test('escalation after consecutive silent turns and reset on healthy turns', t => {
   const tr = tracker(t);
   const first = injectedMessage(stdout(tr, 't', failedEmptyCommand(), boundary()));
