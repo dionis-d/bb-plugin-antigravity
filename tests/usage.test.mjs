@@ -222,6 +222,21 @@ test('handles missing executable, unauthenticated, expired, and malformed usage 
   assert.equal(malformed.usage.status, 'error');
 });
 
+test('reports location eligibility failures without including CLI diagnostics', async () => {
+  const stderr = 'Eligibility check failed: Your current account is not eligible for Antigravity, because it is not currently available in your location.';
+  for (const exitWithError of [true, false]) {
+    const result = await readAntigravityProviderUsage({
+      resolveCommand: () => '/usr/bin/agy',
+      execFile: async () => {
+        if (exitWithError) throw Object.assign(new Error('exit 1'), { stderr });
+        return { stdout: '', stderr };
+      },
+    });
+    assert.equal(result.usage.status, 'error');
+    assert.equal(result.usage.message, 'Antigravity CLI cannot report usage for this account in its current location.');
+  }
+});
+
 test('recognizes authentication failures in usage output', () => {
   assert.equal(normalizeAntigravityUsageOutput('Not signed in').usage.status, 'unauthenticated');
   assert.equal(normalizeAntigravityUsageOutput(JSON.stringify({ status: 'ERROR', error: 'token expired' })).usage.status, 'expired');

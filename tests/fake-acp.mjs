@@ -5,6 +5,9 @@ const instructions = 'Synthetic workspace instructions';
 const send = message => process.stdout.write(JSON.stringify(message) + '\n');
 const reply = (id, result) => send({ jsonrpc: '2.0', id, result });
 let promptId;
+const update = update => send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 'fake-session', update } });
+const tool = { toolCallId: 'cmd', title: 'run_command', kind: 'execute', rawInput: { CommandLine: 'echo test' } };
+
 createInterface({ input: process.stdin }).on('line', line => {
   const m = JSON.parse(line);
   if (m.method === 'initialize') reply(m.id, { protocolVersion: 1, agentCapabilities: { loadSession: true, _meta: { antigravity: { systemPrompt: { append: nativePrompt } } } }, agentInfo: { name: 'fake', version: '1' } });
@@ -16,6 +19,16 @@ createInterface({ input: process.stdin }).on('line', line => {
     if (!promptId) assert.equal(JSON.stringify(m.params.prompt).includes(instructions), !nativePrompt);
     promptId = m.id;
     const promptText = Array.isArray(m.params?.prompt) ? m.params.prompt.map(p => p.text || '').join('\n') : '';
+    if (promptText.includes('quota-test')) {
+      update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: '\u26a0 Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 2h53m16s.' } });
+      reply(promptId, { stopReason: 'end_turn' });
+      return;
+    }
+    if (promptText.includes('denial-test')) {
+      update({ sessionUpdate: 'tool_call', ...tool, status: 'pending' });
+      send({ jsonrpc: '2.0', id: 300, method: 'session/request_permission', params: { sessionId: 'fake-session', toolCall: tool, options: [{ optionId: 'no', name: 'Deny', kind: 'reject_once' }] } });
+      return;
+    }
     if (promptText.includes('subagent-test')) {
       send({
         jsonrpc: '2.0',
@@ -30,6 +43,10 @@ createInterface({ input: process.stdin }).on('line', line => {
       return;
     }
     send({ jsonrpc: '2.0', id: 100, method: 'session/request_permission', params: { sessionId: 'fake-session', toolCall: { toolCallId: 'tool', title: 'Run command', kind: 'execute' }, options: [{ optionId: 'yes', name: 'Allow', kind: 'allow_once' }, { optionId: 'no', name: 'Deny', kind: 'reject_once' }] } });
+  }
+  if (m.id === 300 && m.result) {
+    update({ sessionUpdate: 'tool_call_update', toolCallId: 'cmd', status: 'failed' });
+    reply(promptId, { stopReason: 'end_turn' });
   }
   if ((m.id === 100 || m.id === 200) && m.result) {
     if (m.id === 100) {

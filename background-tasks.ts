@@ -1,3 +1,4 @@
+import { createQuotaNoticeTracker } from './quota-notice.ts';
 import { createConnection, createServer } from 'node:net';
 import { openSync, closeSync, fstatSync, readSync, statSync, readdirSync, writeFileSync, renameSync, mkdirSync, symlinkSync, unlinkSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
@@ -665,11 +666,25 @@ export function createBackgroundTaskTracker(options: {
   const taskKey = (task: Pick<BackgroundTask, 'taskType' | 'taskId'>) => `${task.taskType === 'local_subagent' ? 'subagent' : 'task'}:${task.taskId}`;
   // Silent-turn detection state (issue: turn ends with no agent message after a failed
   // command with empty output, so BB records "No final output was recorded").
-  const silentTurns = new Map<string, { agentText: boolean; emptyFailedCommand: boolean; streak: number }>();
-  function silentState(thread: string): { agentText: boolean; emptyFailedCommand: boolean; streak: number } {
+  const quotaNotices = createQuotaNoticeTracker();
+  const pendingApprovals = new Map<string | number, { thread: string; item: string }>();
+  interface SilentTurn {
+    agentText: boolean;
+    emptyFailedCommand: boolean;
+    deniedItems: Set<string>;
+    deniedCommandFailed: boolean;
+    streak: number;
+  }
+  const silentTurns = new Map<string, SilentTurn>();
+  function clearApprovals(thread: string) {
+    for (const [id, approval] of pendingApprovals) {
+      if (approval.thread === thread) pendingApprovals.delete(id);
+    }
+  }
+  function silentState(thread: string): SilentTurn {
     let state = silentTurns.get(thread);
     if (!state) {
-      state = { agentText: false, emptyFailedCommand: false, streak: 0 };
+      state = { agentText: false, emptyFailedCommand: false, deniedItems: new Set(), deniedCommandFailed: false, streak: 0 };
       silentTurns.set(thread, state);
     }
     return state;
@@ -697,7 +712,10 @@ export function createBackgroundTaskTracker(options: {
     const state = silentState(thread);
     const silent = !state.agentText && state.emptyFailedCommand;
     let message: string | null = null;
-    if (status === 'completed' && silent) {
+    if (status === 'completed' && !state.agentText && state.deniedCommandFailed) {
+      message = 'Permission to run the command was denied.';
+      state.streak = 0;
+    } else if (status === 'completed' && silent) {
       state.streak += 1;
       message = silentTurnMessage(state.streak);
     } else if (!silent) {
@@ -706,6 +724,9 @@ export function createBackgroundTaskTracker(options: {
     }
     // Interrupted/failed boundaries with the silent pattern are ambiguous (e.g. the user
     // stopped the turn): leave the streak untouched so a later confirmed silent turn escalates.
+    clearApprovals(thread);
+    state.deniedItems.clear();
+    state.deniedCommandFailed = false;
     state.agentText = false;
     state.emptyFailedCommand = false;
     return message;
@@ -1319,6 +1340,9 @@ export function createBackgroundTaskTracker(options: {
     if (event.status === 'failed') {
       const inferred = inferAntigravityToolName(event as any);
       const name = inferred ?? [event.title, event.kind].find(v => typeof v === 'string' && v.trim()) ?? '';
+      if (name === 'run_command' && silentState(thread).deniedItems.has(event.toolCallId)) {
+        silentState(thread).deniedCommandFailed = true;
+      }
       if (name === 'run_command' && !extractToolOutputText(event).trim()) {
         silentState(thread).emptyFailedCommand = true;
       }
@@ -1566,6 +1590,8 @@ export function createBackgroundTaskTracker(options: {
     if (holds.get(thread)?.boundary) dropHold(thread);
     const active = getActiveTasks(thread);
     const results = emitCloseDeltas ? active.map(task => delta(task, 'interrupted', 'stopped')) : [];
+    clearApprovals(thread);
+    quotaNotices.forget(thread);
     threads.delete(thread); threadTools.delete(thread); streamBuffers.delete(thread); silentTurns.delete(thread); syncPolling();
     pendingReconciliations.delete(thread);
     if (startupLoadPending) clearedBeforeStartupLoad.add(thread);
@@ -1575,7 +1601,12 @@ export function createBackgroundTaskTracker(options: {
   }
   function handleInbound(request: unknown): { request: unknown; deltas: TrackerDelta[] } {
     if (disposed) return { request, deltas: [] };
-    const message = request as { method?: string; params?: { threadId?: string } } | null;
+    const message = request as { id?: string | number; method?: string; params?: { threadId?: string }; result?: { decision?: string } } | null;
+    if (message && !message.method && message.id !== undefined) {
+      const approval = pendingApprovals.get(message.id);
+      pendingApprovals.delete(message.id);
+      if (approval && message.result?.decision === 'deny') silentState(approval.thread).deniedItems.add(approval.item);
+    }
     if (!message || typeof message.params?.threadId !== 'string') return { request, deltas: [] };
     const thread = message.params.threadId;
     const method = message.method ?? '';
@@ -1710,6 +1741,12 @@ export function createBackgroundTaskTracker(options: {
       if (disposed) return [line];
       let message;
       try { message = JSON.parse(line); } catch { return [line]; }
+      const subject = message?.params?.payload?.subject;
+      if (message?.method === 'interaction/request' && message.params?.payload?.kind === 'approval' &&
+          typeof message.params.threadId === 'string' && typeof subject?.itemId === 'string' &&
+          (typeof message.id === 'string' || typeof message.id === 'number')) {
+        pendingApprovals.set(message.id, { thread: message.params.threadId, item: subject.itemId });
+      }
       const response = steerResponse(message);
       if (response) return response.failed ? [line, ...deltaLines(response.thread, releaseHold(response.thread, 'interrupted'))] : [line];
       const params = message?.params;
@@ -1721,7 +1758,7 @@ export function createBackgroundTaskTracker(options: {
       const ordered: unknown[] = [];
       let boundarySeen = false;
       let modified = false;
-      for (const entry of params.deltas) {
+      for (const entry of quotaNotices.classify(params.threadId, params.deltas)) {
         const update = entry?.noTurnFallback?.raw?.params?.update;
         const id = entry?.key?.providerItemId ?? update?.toolCallId;
         if (typeof id === 'string') {
@@ -1791,6 +1828,7 @@ export function createBackgroundTaskTracker(options: {
           silentState(params.threadId).agentText = true;
         }
         if (entry?.kind === 'item.close' && entry?.status === 'failed' && (entry?.item?.type === 'command' || entry?.key?.channel === 'command')) {
+          if (silentState(params.threadId).deniedItems.has(id)) silentState(params.threadId).deniedCommandFailed = true;
           // Failed command item with empty/whitespace-only output: the "silent give-up" signature.
           const outputs = [entry?.item?.aggregatedOutput, entry?.aggregatedOutput, entry?.resultText];
           if (outputs.every(value => value == null || (typeof value === 'string' && value.trim() === ''))) {
@@ -1824,6 +1862,8 @@ export function createBackgroundTaskTracker(options: {
     /** Whether a completed boundary is currently held for the thread. */
     isHoldingTurn(thread: string): boolean { return holds.get(thread)?.boundary !== undefined; },
     dispose() {
+      pendingApprovals.clear();
+      quotaNotices.clear();
       disposed = true;
       clearPersistRetry();
       startupLoadPending = false;

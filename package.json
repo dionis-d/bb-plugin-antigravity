@@ -18,6 +18,7 @@
     "host.ts",
     "cli.ts",
     "compaction.ts",
+    "quota-notice.ts",
     "background-tasks.ts",
     "subagents.ts",
     "dialect.ts",
