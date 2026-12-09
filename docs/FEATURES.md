@@ -29,12 +29,16 @@ A signed-in Linux test of the plugin from this repository is still pending. For 
 | Native skills in BB picker | Declared workspace and personal skill directories |
 | Separate child sessions | Distinct ACP session IDs verified; actual concurrent agent work not tested |
 | Existing session load | Native session/load verified; full BB restart recovery not tested |
-| Session fork/rewind | Latest-turn forking via `session/fork` when the CLI advertises it; checkpoint forking and rewind are unsupported |
+| Session fork/rewind | The plugin declares `fork: "tip"`. A latest-turn fork requires the CLI to advertise `session/fork`. Direct ACP does not support a fork from an earlier turn or a rewind. |
 | Manual compaction | Run `/compact` after a conversation turn. The bridge checks the local CLI transcript for a new system checkpoint before it reports success. Verified with CLI 1.5.18 on Windows. |
 | Subscription quota/usage | Supported via `agy -p "/usage" --output-format json` and `provider-usage.v1` |
 | Native archive/rename | Disabled: bridge does not implement these operations |
 | BB Auto permission profile | Unsupported by the shared ACP bridge |
 | Native plugin-provided skills | Enabled project and personal CLI plugins appear in the BB skills picker |
+
+For example, after turn 5, a direct ACP fork includes turns 1 through 5. With BB's Codex or Claude Code provider, you can also fork at a saved conversation checkpoint for turn 2 and continue from there. The checkpoint selects the conversation history. Restoring files requires a separate workspace operation.
+
+The [bridge fixture](../tests/bridge-fixture.mjs) uses a simulated CLI. It checks the new session ID and the errors for a checkpoint request and a CLI without `session/fork`.
 
 The sandbox flag may have no effect on an unsupported OS. Full access can approve requests to run outside the sandbox. Native skills are discovered according to the [CLI skill locations](https://antigravity.google/docs/skills); [ACP documentation](https://antigravity.google/docs/ide/extensions/acp/) describes the supported session operations.
 

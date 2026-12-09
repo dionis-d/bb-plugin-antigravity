@@ -172,6 +172,14 @@ If the tool sends a request to run a command outside the sandbox, the command ca
 
 The plugin stores these boolean preferences. BB and the CLI can retain their normal conversations and diagnostics. Prompts, workspace context, and tool results are processed by Antigravity and its service. Disabling CLI telemetry does not disable service processing or conversation storage. Read [SECURITY.md](SECURITY.md) for the trust and privacy details.
 
+## Fork a conversation
+
+A latest-turn fork starts a separate thread with the conversation through the last completed turn. For example, after the agent proposes two designs, fork the thread. Explore one design in the original thread and the other in the fork. Each thread keeps its own later messages.
+
+The fork itself does not copy or restore workspace files. If both threads edit the same checkout, each sees the other's file changes. Use separate Git worktrees if the two designs need independent edits.
+
+Sunny Modi (@sunnymodi21) contributed the original ACP fork support. [PR #72 changes](https://github.com/ols-md/bb-plugin-antigravity/pull/72/changes)
+
 ## Limitations
 
 See the [capability comparison](docs/FEATURES.md) for verified features and remaining gaps.
