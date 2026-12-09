@@ -72,7 +72,7 @@ export function createSubagentController(options: { replyToBridge?: (line: strin
     // The SDK resolves full-mode ACP permissions before emitting an interaction.
     // Use its reviewable policy and keep the original Full intent for other tools.
     const restrictedFull = validated.success && validated.data.options.permissionMode === "full";
-    if (!steer || !restrictedFull) threads.set(threadId, restrictedFull ? "restricted-full" : "disabled");
+    if (!steer) threads.set(threadId, restrictedFull ? "restricted-full" : "disabled");
     if (restrictedFull) {
       Object.assign(options, { permissionMode: "accept-edits", permissionScope: "workspace", approvalReviewer: "user", permissionEscalation: "ask" });
     }

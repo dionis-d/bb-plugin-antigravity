@@ -17,7 +17,7 @@ import { createBackgroundTaskTracker, defaultBackgroundTaskStatePath } from "./b
 import { ANTIGRAVITY_ACP_DIALECT_ID, applyThreadCommandDescriptions, onToolUpdate, registerAntigravityAcpDialect } from "./dialect.ts";
 import { modeControlOutput } from "./mode-controls.ts";
 import { mapPromptMode } from "./prompt-mode.ts";
-import { BB_SUBAGENT_DELEGATION_INSTRUCTIONS, interceptSubagentApproval, isSubagentApprovalForDisabledThread, snapshotSubagentThread, transformSubagentRequest, usesRestrictedFullAccess } from "./subagents.ts";
+import { BB_SUBAGENT_DELEGATION_INSTRUCTIONS, interceptSubagentApproval, isSubagentApprovalForDisabledThread, isSubagentsDisabled, resolveProviderSubagentsEnabled, snapshotSubagentThread, transformSubagentRequest, usesRestrictedFullAccess } from "./subagents.ts";
 import { antigravityUsageHostContract, readAntigravityProviderUsage } from "./usage.ts";
 import { resolveAntigravityLaunchSpec } from "./cli.ts";
 import { createCompactionVerifier } from "./compaction.ts";
@@ -97,7 +97,12 @@ function missingCliResponse(method: unknown) {
 }
 
 let stdoutFilterInstalled = false;
-const autoApproveThreads = new Map<string, boolean>();
+type ApprovalPolicy = {
+  permissionMode: string;
+  permissionEscalation: string | null;
+  autoApprove: boolean;
+};
+const approvalPolicies = new Map<string, ApprovalPolicy>();
 const commandDescriptionsThreads = new Map<string, boolean>();
 const activeThreads = new Map<string, string>();
 const openTurns = new Set<string>();
@@ -139,12 +144,12 @@ function sourceIsBusy(providerThreadId: string) {
 
 function snapshotPolicy(threadId: string) {
   const restoreSubagents = snapshotSubagentThread(threadId);
-  const approval = autoApproveThreads.get(threadId);
+  const approval = approvalPolicies.get(threadId);
   const descriptions = commandDescriptionsThreads.get(threadId);
   return () => {
     restoreSubagents();
-    if (approval === undefined) autoApproveThreads.delete(threadId);
-    else autoApproveThreads.set(threadId, approval);
+    if (approval === undefined) approvalPolicies.delete(threadId);
+    else approvalPolicies.set(threadId, approval);
     if (descriptions === undefined) commandDescriptionsThreads.delete(threadId);
     else commandDescriptionsThreads.set(threadId, descriptions);
   };
@@ -215,7 +220,7 @@ export function rememberApprovalSetting(request: any) {
   if (request?.method === "thread/stop" || request?.method === "thread/discard") {
     const threadId = request?.params?.threadId;
     if (typeof threadId === "string") {
-      autoApproveThreads.delete(threadId);
+      approvalPolicies.delete(threadId);
       commandDescriptionsThreads.delete(threadId);
     }
     return;
@@ -230,9 +235,10 @@ export function rememberApprovalSetting(request: any) {
     if (typeof providerOptions?.commandDescriptionsEnabled === "boolean") {
       commandDescriptionsThreads.set(parsed.data.threadId, providerOptions.commandDescriptionsEnabled);
     }
-    autoApproveThreads.set(parsed.data.threadId,
-      providerOptions?.autoApprove === true &&
-      parsed.data.options.permissionMode === "accept-edits" && parsed.data.options.permissionEscalation === "ask");
+    const { permissionMode, permissionEscalation } = parsed.data.options;
+    approvalPolicies.set(parsed.data.threadId, {
+      permissionMode, permissionEscalation, autoApprove: providerOptions?.autoApprove === true,
+    });
   }
 }
 
@@ -274,9 +280,11 @@ export function interceptApproval(line: string): boolean {
   let message: any;
   try { message = JSON.parse(line); } catch { return false; }
   if (isSubagentApprovalForDisabledThread(message)) return false;
+  const policy = approvalPolicies.get(message?.params?.threadId);
+  const autoApprove = policy?.autoApprove && policy.permissionMode === "accept-edits" && policy.permissionEscalation === "ask";
   if (message?.jsonrpc !== "2.0" || message.method !== "interaction/request" ||
       (typeof message.id !== "string" && typeof message.id !== "number") ||
-      !(autoApproveThreads.get(message.params?.threadId) || usesRestrictedFullAccess(message.params?.threadId))) return false;
+      !(autoApprove || usesRestrictedFullAccess(message.params?.threadId))) return false;
   const payload = message.params?.payload;
   if (payload?.kind !== "approval" || typeof payload.subject?.itemId !== "string" ||
       !["command", "file_change", "tool_use"].includes(payload.subject.kind) ||
@@ -394,6 +402,22 @@ export const experimental_providerBridge = {
       ? withDefaults
       : { line: JSON.stringify(inbound.request), parsed: inbound.request };
     const routedRequest = routed.parsed as Record<string, any> | null;
+    if (routedRequest?.method === "turn/steer") {
+      const options = routedRequest.params.options;
+      const policy = approvalPolicies.get(threadId);
+      const enabled = !isSubagentsDisabled(threadId);
+      // SDK 0.6.219 acknowledges the queue before runTurn reconciles these
+      // options. There is no host callback when the queued prompt takes over.
+      if (policy && (policy.permissionMode !== options.permissionMode ||
+          policy.permissionEscalation !== options.permissionEscalation ||
+          policy.autoApprove !== (options.providerOptions?.autoApprove === true) ||
+          enabled !== resolveProviderSubagentsEnabled(options.providerOptions, enabled))) {
+        process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", id: routedRequest.id, error: {
+          code: -32000, message: "Permission settings changed. Wait for the current turn to finish, then send this input as a new turn.",
+        } })}\n`);
+        return;
+      }
+    }
     const turn = routedRequest?.method === "turn/start" ? turnStartParamsSchema.safeParse(routedRequest.params) : undefined;
     const rollback = (lifecycle && !closing || turn?.success) ? snapshotPolicy(threadId) : undefined;
     // Keep the active policy until release completes. Setup and prompt permission
@@ -478,7 +502,11 @@ export const experimental_providerBridge = {
         else firstRestoredTurns.delete(threadId);
       });
     }
-    if (turn?.success && validId && !isStandaloneBuiltinCompactCommand(turn.data.input)) {
+    if (turn?.success && validId && isStandaloneBuiltinCompactCommand(turn.data.input)) {
+      completions.set(request.id, reply => {
+        if (reply.error) rollback?.();
+      });
+    } else if (turn?.success && validId) {
       if (firstRestoredTurns.has(threadId) && !subagentTransformed.providerSubagentsEnabled) {
         // The SDK clears pending instructions on fork/load. Use its first-prompt
         // fallback with a fixed plugin instruction in a separate input block.
