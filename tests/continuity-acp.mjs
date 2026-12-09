@@ -27,10 +27,16 @@ for await (const line of createInterface({ input: process.stdin })) {
       loaded.add(fork);
       result = { sessionId: fork };
       break;
-    case 'session/load':
-      readFileSync(file(sid));
+    case 'session/load': {
+      const facts = JSON.parse(readFileSync(file(sid)));
+      if (process.argv[3] === 'lose-private-on-load') {
+        delete facts.amber;
+        delete facts.blue;
+        writeFileSync(file(sid), JSON.stringify(facts));
+      }
       loaded.add(sid);
       break;
+    }
     case 'session/prompt': {
       if (!loaded.has(sid)) throw new Error('Prompt before restore');
       const facts = JSON.parse(readFileSync(file(sid)));

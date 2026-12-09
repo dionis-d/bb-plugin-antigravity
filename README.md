@@ -281,7 +281,7 @@ To test conversation recall on a signed-in CLI, run this optional check. It send
 node --experimental-strip-types scripts/smoke-fork-recall.mjs
 ```
 
-The check passed on Windows with `agy` 1.5.27. After the plugin bridge restarted, both threads recalled the code from before the fork. Each also recalled its own later code and reported the other thread's code as unknown. The check cleaned up both test sessions.
+Before the fork, the check gives the source thread a shared code. It then gives each thread a different private code and restarts the bridge. After both threads resume, each must return the shared code and its own private code. Each must report `UNKNOWN` for the other thread's code. The check removes both test sessions.
 
 See [review notes](docs/REVIEW.md) and the [release checklist](docs/RELEASE.md) before publishing. Published npm packages exclude source maps because they can contain local build paths.
 

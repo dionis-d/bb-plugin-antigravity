@@ -44,6 +44,8 @@ For example, after turn 5, a direct ACP fork includes turns 1 through 5. With BB
 
 The [bridge fixture](../tests/bridge-fixture.mjs) uses a simulated CLI. It checks the new session ID and the errors for a checkpoint request and a CLI without `session/fork`.
 
+The [recall check](../scripts/smoke-fork-recall.mjs) gives each thread a private code before the bridge restarts. After both threads resume, the check verifies that each thread remembers the shared code and only its own private code.
+
 The sandbox flag may have no effect on an unsupported OS. Full access can approve requests to run outside the sandbox. Native skills are discovered according to the [CLI skill locations](https://antigravity.google/docs/skills); [ACP documentation](https://antigravity.google/docs/ide/extensions/acp/) describes the supported session operations.
 
 Run `node scripts/smoke.mjs --capabilities --features --modes` for a no-prompt protocol check in a temporary workspace. This prints capability flags, verifies separate session IDs, reloads a session, and tests native Plan/Build transitions. It refuses incoming tool requests. It does not test actual parallel model execution or filesystem containment.

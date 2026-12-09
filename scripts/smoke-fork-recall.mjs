@@ -105,6 +105,8 @@ export async function checkRecall({ launchSpec, clean, log = console.log }) {
     await remember('source', 'shared', shared);
     created('fork', (await bridge.request('thread/fork', { ...base, threadId: 'fork', sourceProviderThreadId: sessions.get('source') })).providerThreadId);
     assert.notEqual(sessions.get('fork'), sessions.get('source'));
+    await remember('source', 'amber', source);
+    await remember('fork', 'blue', fork);
     await bridge.close();
     await start();
     for (const [threadId, providerThreadId] of sessions) {
@@ -115,8 +117,6 @@ export async function checkRecall({ launchSpec, clean, log = console.log }) {
     const failures = [];
     const inherited = await prompt('fork', 'What is the shared code? Reply with the code alone.');
     if (inherited !== shared) failures.push('Fork did not recall inherited code');
-    await remember('source', 'amber', source);
-    await remember('fork', 'blue', fork);
     for (const [thread, expected] of [['source', [shared, source, 'UNKNOWN']], ['fork', [shared, 'UNKNOWN', fork]]]) {
       const answer = await prompt(thread, 'What are the shared, amber, and blue codes in that order? Use UNKNOWN for each missing code. Reply with only the three values separated by spaces.');
       if (answer.split(/\s+/).join(' ') !== expected.join(' ')) failures.push(`${thread} failed branch recall`);
