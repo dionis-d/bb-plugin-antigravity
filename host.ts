@@ -105,6 +105,15 @@ type ApprovalPolicy = {
 const approvalPolicies = new Map<string, ApprovalPolicy>();
 const commandDescriptionsThreads = new Map<string, boolean>();
 const activeThreads = new Map<string, string>();
+type SourceSetup = {
+  params: Record<string, any>;
+  restorable: boolean;
+  queuedOptions: Map<string, Record<string, any>>;
+};
+const sourceSetups = new Map<string, SourceSetup>();
+type ForkReservation = { threadId: string; providerThreadId: string; changed: boolean; restoring: boolean; discardingFallback?: boolean };
+const forkSources = new Map<string, ForkReservation>();
+const reservedSourceIds = new Set<string>();
 const openTurns = new Set<string>();
 const firstRestoredTurns = new Set<string>();
 const userTurns = new Map<string, { accepted: boolean }>();
@@ -126,11 +135,13 @@ function clearThreadPolicy(threadId: string) {
   userTurns.delete(threadId);
   firstRestoredTurns.delete(threadId);
   activeThreads.delete(threadId);
+  sourceSetups.delete(threadId);
   openTurns.delete(threadId);
   compaction.release(threadId);
 }
 
 function sourceIsBusy(providerThreadId: string) {
+  if (reservedSourceIds.has(providerThreadId)) return true;
   for (const setup of openingThreads.values()) {
     if (setup.restoring === providerThreadId) return true;
   }
@@ -140,6 +151,74 @@ function sourceIsBusy(providerThreadId: string) {
         openingThreads.has(threadId) || closingThreads.has(threadId))) return true;
   }
   return false;
+}
+
+function sdkRequest(method: string, params: Record<string, any>): Promise<any> {
+  const id = crypto.randomUUID();
+  return new Promise(resolve => {
+    completions.set(id, reply => { resolve(reply); return "hide"; });
+    try {
+      experimental_acpProviderBridge.handleLine(JSON.stringify({ jsonrpc: "2.0", id, method, params }));
+    } catch {
+      completions.delete(id);
+      resolve({ error: { code: -32000, message: "The ACP bridge could not process the session request." } });
+    }
+  });
+}
+
+function releaseSession(threadId: string, providerThreadId: string) {
+  return sdkRequest("thread/stop", { threadId, providerThreadId, intent: "release", activeTurnId: null });
+}
+
+async function forkWithDetachedSource(source: ForkReservation, setup: SourceSetup, request: any) {
+  const { threadId, providerThreadId } = source;
+  const released = await releaseSession(threadId, providerThreadId);
+  if (released.error) return released;
+  compaction.release(threadId);
+  openTurns.delete(threadId);
+  const child = openingThreads.get(request.params.threadId)?.cancelled || source.changed
+    ? { error: { code: -32000, message: source.changed ? "The source changed during fork." : "Thread setup was stopped." } }
+    : await sdkRequest("thread/fork", request.params);
+  source.restoring = true;
+  const restored = await sdkRequest("thread/resume", { ...setup.params, threadId, providerThreadId });
+  source.restoring = false;
+  if (restored.result?.providerThreadId === providerThreadId) {
+    setup.restorable = restored.result.sessionRestorable === true;
+    firstRestoredTurns.add(threadId);
+    return child;
+  }
+  // SDK resume can succeed with a fresh session after a failed load.
+  if (restored.result?.providerThreadId) await releaseSession(threadId, restored.result.providerThreadId);
+  clearThreadPolicy(threadId);
+  if (child.result?.providerThreadId) await releaseSession(request.params.threadId, child.result.providerThreadId);
+  return { error: { code: -32000, message: "Fork failed because the original source session could not be restored. Resume the source thread to retry." } };
+}
+
+// Store construction settings only. Turn input never belongs in a resume request.
+function setupFields(params: Record<string, any>) {
+  const { cwd, dynamicTools, disallowedTools, instructionMode, options } = params;
+  return { cwd, dynamicTools, disallowedTools, instructionMode, options };
+}
+
+function rememberTurnOptions(threadId: string, options: Record<string, any>) {
+  const setup = sourceSetups.get(threadId);
+  if (!setup) return;
+  // SDK reconcileExecutionSettings retains the original executable, tools,
+  // instructions and dialect. Only these execution settings can change.
+  const saved = setup.params.options;
+  const { permissionMode, permissionScope, approvalReviewer, permissionEscalation } = options;
+  Object.assign(saved, { permissionMode, permissionScope, approvalReviewer, permissionEscalation });
+  const launch = options.providerOptions?.acpLaunchSpec;
+  if (launch) {
+    const { model, reasoningLevel, serviceTier } = options;
+    Object.assign(saved, { model, reasoningLevel, serviceTier });
+  }
+  if (Object.keys(options.envVars ?? {}).length) {
+    saved.envVars = options.envVars;
+    saved.providerOptions.acpLaunchSpec.env = launch?.env ?? {};
+  }
+  const roots = options.providerOptions?.additionalWorkspaceWriteRoots;
+  if (roots !== undefined) saved.providerOptions.additionalWorkspaceWriteRoots = roots;
 }
 
 function snapshotPolicy(threadId: string) {
@@ -158,17 +237,12 @@ function snapshotPolicy(threadId: string) {
 function finishCancelledSetup(threadId: string, providerThreadId: string) {
   // Stop may have arrived before the SDK registered its new process. Keep the
   // reservation until that late session has actually been released.
-  const id = crypto.randomUUID();
-  completions.set(id, message => {
+  queueMicrotask(async () => {
+    const message = await releaseSession(threadId, providerThreadId);
     openingThreads.delete(threadId);
     if (!message.error) clearThreadPolicy(threadId);
     else activeThreads.set(threadId, providerThreadId);
-    return "hide";
   });
-  queueMicrotask(() => experimental_acpProviderBridge.handleLine(JSON.stringify({
-    jsonrpc: "2.0", id, method: "thread/stop",
-    params: { threadId, providerThreadId, intent: "release", activeTurnId: null },
-  })));
 }
 
 function observeThreadReply(line: string): string[] {
@@ -182,10 +256,24 @@ function observeThreadReply(line: string): string[] {
   }
   if (message?.method === "thread/delta") {
     const { threadId, deltas } = message.params;
+    const source = forkSources.get(threadId);
+    if (source?.discardingFallback) return [];
+    const queued = sourceSetups.get(threadId)?.queuedOptions;
     if (Array.isArray(deltas)) {
       for (const delta of deltas) {
-        if (delta.kind === "turn.open") openTurns.add(threadId);
-        if (delta.kind === "turn.boundary" || (delta.kind === "provider.error" && delta.settlesTurn)) openTurns.delete(threadId);
+        if (delta.kind === "input.accepted") {
+          const options = queued?.get(delta.clientRequestId);
+          if (options) rememberTurnOptions(threadId, options);
+          queued?.delete(delta.clientRequestId);
+        }
+        if (delta.kind === "turn.open") {
+          openTurns.add(threadId);
+          if (source && !source.restoring) source.changed = true;
+        }
+        if (delta.kind === "turn.boundary" || (delta.kind === "provider.error" && delta.settlesTurn)) {
+          openTurns.delete(threadId);
+          queued?.clear();
+        }
       }
     }
     const turn = userTurns.get(threadId);
@@ -195,6 +283,19 @@ function observeThreadReply(line: string): string[] {
         userTurns.delete(threadId);
         if (boundary?.status === "completed") firstRestoredTurns.delete(threadId);
       }
+    }
+  }
+  if (message?.method === "thread/identity") {
+    const { threadId, providerThreadId } = message.params;
+    const source = forkSources.get(threadId);
+    if (source?.restoring && source.providerThreadId !== providerThreadId) {
+      source.discardingFallback = true;
+      return [];
+    }
+    if (!openingThreads.has(threadId) && !source?.restoring && activeThreads.has(threadId)) {
+      activeThreads.set(threadId, providerThreadId);
+      const setup = sourceSetups.get(threadId);
+      if (setup) setup.restorable = message.params.sessionRestorable === true;
     }
   }
   return [line];
@@ -382,13 +483,25 @@ export const experimental_providerBridge = {
       experimental_acpProviderBridge.handleLine(applyAntigravityDefaults(JSON.stringify(parsed), parsed).line);
       return;
     }
+    const reserved = forkSources.has(threadId) ||
+      (method === "thread/resume" && reservedSourceIds.has(request!.params.providerThreadId));
+    if (reserved && schema) {
+      process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", id: request!.id, error: { code: -32000, message: "Wait for the fork to finish before changing its source thread." } })}\n`);
+      return;
+    }
     if (method === "thread/discard" && activeThreads.get(threadId) !== request!.params.providerThreadId) {
       // A discard for a superseded session is already satisfied. Do not pass it
       // through the thread-keyed tracker or translate it into an SDK release.
       experimental_acpProviderBridge.handleLine(line);
       return;
     }
-    if (method === "thread/fork" && sourceIsBusy(request!.params.sourceProviderThreadId)) {
+    const sourceId = method === "thread/fork" ? request!.params.sourceProviderThreadId : undefined;
+    if (sourceId && request!.params.sourceProviderCheckpointId !== undefined) {
+      experimental_acpProviderBridge.handleLine(line);
+      return;
+    }
+    const sources = sourceId ? [...activeThreads].filter(([, id]) => id === sourceId) : [];
+    if (sourceId && (sourceIsBusy(sourceId) || sources.length > 1)) {
       process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", id: request!.id, error: { code: -32000, message: "Wait for the source thread to finish before forking." } })}\n`);
       return;
     }
@@ -468,6 +581,7 @@ export const experimental_providerBridge = {
       return;
     }
     let forwardedLine = mapPromptMode(subagentTransformed.line, subagentTransformed.parsed);
+    const executionOptions = (subagentTransformed.parsed as Record<string, any> | null)?.params?.options;
     if (closing) {
       closingThreads.add(threadId);
       if (opening) opening.cancelled = true;
@@ -481,13 +595,29 @@ export const experimental_providerBridge = {
           params: { ...request!.params, intent: "release", activeTurnId: null } });
       }
     } else if (lifecycle) {
+      const forwarded = JSON.parse(forwardedLine);
+      const fields = setupFields(forwarded.params);
+      const sourceThread = sources[0]?.[0];
+      const sourceSetup = sourceThread ? sourceSetups.get(sourceThread) : undefined;
+      // Even identical options can have different SDK allow-for-session grants.
+      // Direct the fork to the child's ACP connection by detaching the idle source.
+      if (sourceThread && !sourceSetup?.restorable) {
+        rollback?.();
+        process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", id: request!.id, error: { code: -32000, message: "The live source cannot be restored after a fork." } })}\n`);
+        return;
+      }
+      const source = sourceThread ? { threadId: sourceThread, providerThreadId: sourceId, changed: false, restoring: false } : undefined;
+      if (sourceId) reservedSourceIds.add(sourceId);
+      if (source) forkSources.set(source.threadId, source);
       const attempt = { cancelled: false, restoring: method === "thread/resume" ? request!.params.providerThreadId : undefined };
       openingThreads.set(threadId, attempt);
       completions.set(request!.id, reply => {
-        if (attempt.cancelled && reply.result?.providerThreadId) {
+        if (sourceId) reservedSourceIds.delete(sourceId);
+        if (source) forkSources.delete(source.threadId);
+        if ((attempt.cancelled || source?.changed) && reply.result?.providerThreadId) {
           finishCancelledSetup(threadId, reply.result.providerThreadId);
           delete reply.result;
-          reply.error = { code: -32000, message: "Thread setup was stopped." };
+          reply.error = { code: -32000, message: source?.changed ? "The source changed during fork. Retry after its turn finishes." : "Thread setup was stopped." };
           return;
         }
         openingThreads.delete(threadId);
@@ -498,13 +628,21 @@ export const experimental_providerBridge = {
         }
         userTurns.delete(threadId);
         activeThreads.set(threadId, reply.result.providerThreadId);
+        sourceSetups.set(threadId, { params: fields, restorable: reply.result.sessionRestorable === true, queuedOptions: new Map() });
         if (method === "thread/fork" || method === "thread/resume") firstRestoredTurns.add(threadId);
         else firstRestoredTurns.delete(threadId);
       });
+      if (source && sourceSetup) {
+        void forkWithDetachedSource(source, sourceSetup, forwarded).then(reply => {
+          process.stdout.write(`${JSON.stringify({ ...reply, jsonrpc: "2.0", id: request!.id })}\n`);
+        });
+        return;
+      }
     }
     if (turn?.success && validId && isStandaloneBuiltinCompactCommand(turn.data.input)) {
       completions.set(request.id, reply => {
         if (reply.error) rollback?.();
+        else rememberTurnOptions(threadId, executionOptions);
       });
     } else if (turn?.success && validId) {
       if (firstRestoredTurns.has(threadId) && !subagentTransformed.providerSubagentsEnabled) {
@@ -522,7 +660,20 @@ export const experimental_providerBridge = {
         if (reply.error) {
           userTurns.delete(threadId);
           rollback?.();
-        } else current.accepted = true;
+        } else {
+          current.accepted = true;
+          rememberTurnOptions(threadId, executionOptions);
+        }
+      });
+    }
+    if (method === "turn/steer" && !turn) {
+      // The SDK acknowledges the queue before applying its options. Record
+      // those settings for restoration only when it emits input.accepted.
+      const queued = sourceSetups.get(threadId)?.queuedOptions;
+      const clientRequestId = request!.params.clientRequestId;
+      queued?.set(clientRequestId, executionOptions);
+      completions.set(request!.id, reply => {
+        if (reply.error && queued?.get(clientRequestId) === executionOptions) queued?.delete(clientRequestId);
       });
     }
     experimental_acpProviderBridge.handleLine(forwardedLine);

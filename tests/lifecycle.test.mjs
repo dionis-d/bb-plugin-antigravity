@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import test from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 
 const fixture = name => fileURLToPath(new URL(name, import.meta.url));
@@ -12,7 +13,7 @@ const compact = { type: 'text', text: '/compact', mentions: [{ start: 0, end: 8,
   kind: 'command', trigger: '/', name: 'compact', source: 'command', origin: 'builtin', label: 'compact', argumentHint: null,
 } }] };
 
-test('fork waits for source turns and only a matching discard releases the session and compact', { timeout: 30000 }, async t => {
+async function startHost(t) {
   const cwd = await mkdtemp(join(tmpdir(), 'bb-lifecycle-'));
   const host = spawn(process.execPath, ['--experimental-strip-types', fixture('./health-bridge-fixture.mjs'), '--interactive'], {
     env: { ...process.env, USERPROFILE: cwd, HOME: cwd }, windowsHide: true, stdio: ['pipe', 'pipe', 'inherit'],
@@ -25,29 +26,37 @@ test('fork waits for source turns and only a matching discard releases the sessi
   });
   const lines = createInterface({ input: host.stdout })[Symbol.asyncIterator]();
   const send = message => host.stdin.write(JSON.stringify({ jsonrpc: '2.0', ...message }) + '\n');
+  const replies = new Map();
   async function until(predicate) {
     for (;;) {
       const { value, done } = await lines.next();
       assert.equal(done, false, 'bridge exited');
       const message = JSON.parse(value);
       if (predicate(message)) return message;
+      if (message.id !== undefined && !message.method) replies.set(message.id, message);
     }
   }
   let seq = 0;
-  function request(method, params) {
+  function dispatch(method, params) {
     const id = ++seq;
     send({ id, method, params });
-    return until(message => message.id === id && !message.method);
+    return id;
   }
+  const reply = id => replies.get(id) ?? until(message => message.id === id && !message.method);
+  const request = (method, params) => reply(dispatch(method, params));
   const options = { permissionMode: 'accept-edits', permissionScope: 'workspace', approvalReviewer: 'user', permissionEscalation: 'ask',
     providerOptions: { acpLaunchSpec: { displayName: 'Synthetic ACP', command: process.execPath,
       args: [fixture('./lifecycle-acp.mjs')], env: {} } } };
   const threadId = 'source';
   const base = { cwd, instructionMode: 'append', options, threadId };
   await request('initialize', { protocolVersion: 1, client: { name: 'test', version: '1' } });
+  return { cwd, base, options, threadId, send, until, request, dispatch, reply };
+}
+
+test('fork waits for source turns and only a matching discard releases the session and compact', { timeout: 30000 }, async t => {
+  const { cwd, base, options, threadId, send, until, request, dispatch } = await startHost(t);
   const old = (await request('thread/start', base)).result.providerThreadId;
-  const replacing = ++seq;
-  send({ id: replacing, method: 'thread/start', params: base });
+  const replacing = dispatch('thread/start', base);
   const duringSetup = await request('thread/discard', { threadId, providerThreadId: old });
   assert.match(duringSetup.error.message, /setup or shutdown/);
   const providerThreadId = (await until(message => message.id === replacing)).result.providerThreadId;
@@ -82,3 +91,80 @@ test('fork waits for source turns and only a matching discard releases the sessi
   assert.ok((await turn(compact)).result);
   assert.ok((await discard(providerThreadId)).result.ok);
 });
+
+for (const scenario of ['same settings', 'different settings', 'cancel', 'restore fallback', 'unrestorable']) {
+  test(`live fork reserves its source and isolates setup permissions: ${scenario}`, { timeout: 30000 }, async t => {
+    const { base, cwd, options, request, dispatch, reply, until, send } = await startHost(t);
+    const launch = options.providerOptions.acpLaunchSpec;
+    const full = { permissionMode: 'full', permissionScope: 'full', approvalReviewer: null, permissionEscalation: null,
+      providerOptions: { acpLaunchSpec: { ...launch, env: { FORK_CONTROL: cwd, NO_RESTORE: String(scenario === 'unrestorable') } } } };
+    const same = scenario === 'same settings';
+    const sourceOptions = same ? { ...options, providerOptions: full.providerOptions } : full;
+    const source = (await request('thread/start', { ...base, options: sourceOptions })).result.providerThreadId;
+    const childOptions = same ? sourceOptions : { ...full,
+      providerOptions: { ...full.providerOptions, subagentsDisabled: true } };
+    const fork = { ...base, threadId: 'child', sourceProviderThreadId: source, options: childOptions };
+    const prompt = { threadId: base.threadId, providerThreadId: source, options: sourceOptions,
+      clientRequestId: 'creq_23456789ab', input: [{ type: 'text', text: 'Synthetic prompt' }] };
+    if (same) {
+      const grant = { ...prompt, input: [{ type: 'text', text: 'request grant' }] };
+      assert.ok((await request('turn/start', grant)).result);
+      const question = await until(message => message.method === 'interaction/request');
+      send({ id: question.id, result: { decision: 'allow_for_session', grantedPermissions: null } });
+      const boundary = message => message.params?.deltas?.some(delta => delta.kind === 'turn.boundary');
+      await until(boundary);
+      assert.ok((await request('turn/start', { ...grant, clientRequestId: 'creq_3456789abc' })).result);
+      assert.ok(boundary(await until(message => boundary(message) || message.method === 'interaction/request')), 'SDK reused the source grant');
+    }
+    const pending = dispatch('thread/fork', fork);
+    if (scenario === 'unrestorable') {
+      assert.match((await reply(pending)).error.message, /cannot be restored/);
+    } else {
+      assert.match((await request('turn/start', prompt)).error.message, /fork to finish/);
+      if (same) {
+        const question = await until(message => message.method === 'interaction/request');
+        assert.equal(question.params.threadId, 'child');
+        send({ id: question.id, result: { decision: 'deny', grantedPermissions: null } });
+      }
+      const file = join(cwd, 'fork-permission.json');
+      let record;
+      for (let i = 0; i < 500 && !record; i++) {
+        try { record = JSON.parse(await readFile(file, 'utf8')); } catch { await delay(10); }
+      }
+      // A Full source grants this before BB sees an interaction. A restricted
+      // child must receive it on its own ACP connection and deny the native tool.
+      assert.deepEqual(record, { decision: 'refuse' });
+      assert.match((await request('turn/start', prompt)).error.message, /fork to finish/);
+      assert.match((await request('turn/steer', { ...prompt, expectedTurnId: 'active' })).error.message, /fork to finish/);
+      assert.match((await request('thread/fork', { ...fork, threadId: 'other' })).error.message, /source thread/);
+      assert.match((await request('thread/resume', { ...base, threadId: 'alias', providerThreadId: source })).error.message, /fork to finish/);
+      if (scenario === 'restore fallback') await writeFile(join(cwd, 'fail-load'), '');
+      if (scenario === 'different settings') await writeFile(join(cwd, 'hold-load'), '');
+      if (scenario === 'cancel') {
+        assert.ok((await request('thread/stop', { threadId: 'child', providerThreadId: 'pending', intent: 'release', activeTurnId: null })).result.ok);
+      }
+      await writeFile(join(cwd, 'finish'), '');
+      if (scenario === 'different settings') {
+        let loading;
+        for (let i = 0; i < 500 && !loading; i++) {
+          try { loading = await readFile(join(cwd, 'loading'), 'utf8'); } catch { await delay(10); }
+        }
+        assert.equal(loading, source);
+        assert.match((await request('thread/stop', { threadId: base.threadId, providerThreadId: source,
+          intent: 'release', activeTurnId: null })).error.message, /fork to finish/);
+        await writeFile(join(cwd, 'resume'), '');
+      }
+      const result = await reply(pending);
+      if (scenario === 'restore fallback') {
+        assert.match(result.error.message, /original source session could not be restored/);
+        assert.match((await request('turn/start', prompt)).error.message, /no active ACP session/i);
+        return;
+      }
+      if (scenario === 'cancel') assert.ok(result.error);
+      else assert.ok(result.result.providerThreadId);
+    }
+    assert.ok((await request('turn/start', prompt)).result);
+    const settled = await until(message => message.params?.deltas?.some(delta => delta.kind === 'turn.boundary'));
+    assert.equal(settled.params.deltas.find(delta => delta.kind === 'turn.boundary').status, 'completed');
+  });
+}

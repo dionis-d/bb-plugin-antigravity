@@ -10,6 +10,7 @@ const send = message => process.stdout.write(JSON.stringify(message) + '\n');
 const reply = (id, result) => send({ jsonrpc: '2.0', id, result });
 let promptId;
 let promptSession;
+let freshSource = false;
 let rejectFirstFork = process.env.FAKE_FAIL_FIRST_FORK === 'true';
 const update = update => send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: promptSession, update } });
 const tool = { toolCallId: 'cmd', title: 'run_command', kind: 'execute', rawInput: { CommandLine: 'echo test' } };
@@ -26,8 +27,16 @@ createInterface({ input: process.stdin }).on('line', line => {
     agentInfo: { name: 'fake', version: '1' },
   });
   if (m.method === 'session/new') {
+    freshSource = true;
     assert.equal(m.params._meta?.antigravity?.systemPrompt?.append, nativePrompt ? instructions : undefined);
     reply(m.id, { sessionId: 'fake-session' });
+  }
+  if (m.method === 'session/fork' && process.env.FAKE_HOLD_FORK_FILE) {
+    send({ jsonrpc: '2.0', id: 'setup-permission', method: 'session/request_permission', params: {
+      sessionId: m.params.sessionId, toolCall: { toolCallId: 'setup-tool', title: 'invoke_subagent', kind: 'other' },
+      options: [{ optionId: 'yes', name: 'Allow', kind: 'allow_once' }, { optionId: 'no', name: 'Deny', kind: 'reject_once' }],
+    } });
+    return;
   }
   if (m.method === 'session/fork') {
     if (rejectFirstFork) {
@@ -36,21 +45,14 @@ createInterface({ input: process.stdin }).on('line', line => {
     } else reply(m.id, { sessionId: 'fake-fork-session' });
   }
   if (m.method === 'session/close') reply(m.id, {});
-  if (m.method === 'session/load') {
-    if (process.env.FAKE_HOLD_LOAD_FILE) {
-      send({ jsonrpc: '2.0', id: 'setup-permission', method: 'session/request_permission', params: {
-        sessionId: m.params.sessionId, toolCall: { toolCallId: 'setup-tool', title: 'invoke_subagent', kind: 'other' },
-        options: [{ optionId: 'yes', name: 'Allow', kind: 'allow_once' }, { optionId: 'no', name: 'Deny', kind: 'reject_once' }],
-      } });
-    } else reply(m.id, {});
-  }
+  if (m.method === 'session/load') reply(m.id, {});
   if (m.id === 'setup-permission' && m.result) {
     assert.equal(m.result.outcome.optionId, 'no');
-    writeFileSync(process.env.FAKE_HOLD_LOAD_FILE, 'waiting');
+    writeFileSync(process.env.FAKE_HOLD_FORK_FILE, 'waiting');
   }
   if (m.method === 'session/prompt') {
     promptSession = m.params.sessionId;
-    if (promptSession === 'fake-session' && !promptId) assert.equal(JSON.stringify(m.params.prompt).includes(instructions), !nativePrompt);
+    if (promptSession === 'fake-session' && !promptId) assert.equal(JSON.stringify(m.params.prompt).includes(instructions), freshSource && !nativePrompt);
     promptId = m.id;
     const promptText = Array.isArray(m.params?.prompt) ? m.params.prompt.map(p => p.text || '').join('\n') : '';
     if (promptText.includes('resumed-child')) {

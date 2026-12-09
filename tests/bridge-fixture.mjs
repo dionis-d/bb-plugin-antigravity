@@ -33,7 +33,7 @@ const wait = async predicate => {
   }
   throw new Error('Timed out: ' + JSON.stringify(messages));
 };
-const options = { instructions: 'Synthetic workspace instructions', permissionMode: 'accept-edits', permissionScope: 'workspace', approvalReviewer: 'user', permissionEscalation: 'ask', providerOptions: { autoApprove: enabled, acpLaunchSpec: { displayName: 'Fake', command: process.execPath, args: [fileURLToPath(new URL('./fake-acp.mjs', import.meta.url))], env: { FAKE_NATIVE_PROMPT: String(enabled), FAKE_FORK: String(enabled), FAKE_FAIL_FIRST_FORK: String(enabled) } } } };
+const options = { instructions: 'Synthetic workspace instructions', permissionMode: 'accept-edits', permissionScope: 'workspace', approvalReviewer: 'user', permissionEscalation: 'ask', providerOptions: { autoApprove: enabled, acpLaunchSpec: { displayName: 'Fake', command: process.execPath, args: [fileURLToPath(new URL('./fake-acp.mjs', import.meta.url))], env: { FAKE_NATIVE_PROMPT: String(enabled), FAKE_FORK: String(enabled) } } } };
 const response = id => wait(m => m.method === undefined && m.id === id);
 const fork = (threadId, settings, extra = {}) => send('thread/fork', {
   threadId, sourceProviderThreadId: 'fake-session', cwd: process.cwd(),
@@ -64,7 +64,10 @@ try {
       providerOptions: { ...options.providerOptions, autoApprove: false, subagentsDisabled: true },
     };
     const child = 'forked-thread';
-    const failed = await response(fork(child, childOptions));
+    const agent = childOptions.providerOptions.acpLaunchSpec;
+    const failed = await response(fork(child, { ...childOptions, providerOptions: { ...childOptions.providerOptions,
+      acpLaunchSpec: { ...agent, env: { ...agent.env, FAKE_FAIL_FIRST_FORK: 'true' } },
+    } }));
     assert.equal(isSubagentsDisabled(child), false);
     assert.match(failed.error?.message ?? '', /synthetic fork failure/i);
 
@@ -142,11 +145,11 @@ try {
       }
     }
     assert.ok((await release()).result?.ok);
-    const marker = join(process.env.BB_ANTIGRAVITY_TASK_STATE_DIR, 'waiting-for-load');
+    const marker = join(process.env.BB_ANTIGRAVITY_TASK_STATE_DIR, 'waiting-for-fork');
     const launch = options.providerOptions.acpLaunchSpec;
     const held = fork(child, { permissionMode: 'full', permissionScope: 'full', approvalReviewer: null,
       permissionEscalation: null, providerOptions: { ...childOptions.providerOptions,
-      acpLaunchSpec: { ...launch, env: { ...launch.env, FAKE_HOLD_LOAD_FILE: marker } },
+      acpLaunchSpec: { ...launch, env: { ...launch.env, FAKE_HOLD_FORK_FILE: marker } },
     } });
     await wait(() => existsSync(marker));
     assert.ok((await release()).result?.ok);
