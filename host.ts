@@ -99,10 +99,11 @@ function missingCliResponse(method: unknown) {
 let stdoutFilterInstalled = false;
 const autoApproveThreads = new Map<string, boolean>();
 const commandDescriptionsThreads = new Map<string, boolean>();
-const activeThreads = new Set<string>();
+const activeThreads = new Map<string, string>();
+const openTurns = new Set<string>();
 const firstRestoredTurns = new Set<string>();
 const userTurns = new Map<string, { accepted: boolean }>();
-const openingThreads = new Map<string, { cancelled: boolean }>();
+const openingThreads = new Map<string, { cancelled: boolean; restoring?: string }>();
 const closingThreads = new Set<string>();
 const completions = new Map<string | number, (message: any) => void | "hide">();
 const lifecycleSchemas = new Map<string, { safeParse(params: unknown): { success: boolean } }>([
@@ -120,6 +121,20 @@ function clearThreadPolicy(threadId: string) {
   userTurns.delete(threadId);
   firstRestoredTurns.delete(threadId);
   activeThreads.delete(threadId);
+  openTurns.delete(threadId);
+  compaction.release(threadId);
+}
+
+function sourceIsBusy(providerThreadId: string) {
+  for (const setup of openingThreads.values()) {
+    if (setup.restoring === providerThreadId) return true;
+  }
+  for (const [threadId, session] of activeThreads) {
+    if (session === providerThreadId && (userTurns.has(threadId) || openTurns.has(threadId) ||
+        compaction.isPending(threadId) || backgroundTaskTracker.isHoldingTurn(threadId) ||
+        openingThreads.has(threadId) || closingThreads.has(threadId))) return true;
+  }
+  return false;
 }
 
 function snapshotPolicy(threadId: string) {
@@ -142,7 +157,7 @@ function finishCancelledSetup(threadId: string, providerThreadId: string) {
   completions.set(id, message => {
     openingThreads.delete(threadId);
     if (!message.error) clearThreadPolicy(threadId);
-    else activeThreads.add(threadId);
+    else activeThreads.set(threadId, providerThreadId);
     return "hide";
   });
   queueMicrotask(() => experimental_acpProviderBridge.handleLine(JSON.stringify({
@@ -162,6 +177,12 @@ function observeThreadReply(line: string): string[] {
   }
   if (message?.method === "thread/delta") {
     const { threadId, deltas } = message.params;
+    if (Array.isArray(deltas)) {
+      for (const delta of deltas) {
+        if (delta.kind === "turn.open") openTurns.add(threadId);
+        if (delta.kind === "turn.boundary" || (delta.kind === "provider.error" && delta.settlesTurn)) openTurns.delete(threadId);
+      }
+    }
     const turn = userTurns.get(threadId);
     if (turn?.accepted && Array.isArray(deltas)) {
       const boundary = deltas.find(delta => delta.kind === "turn.boundary");
@@ -339,7 +360,7 @@ export const experimental_providerBridge = {
     const busy = !!opening || closingThreads.has(threadId);
     const validId = request?.jsonrpc === "2.0" && (typeof request.id === "string" || typeof request.id === "number");
     const occupiedFork = method === "thread/fork" && (activeThreads.has(threadId) || busy);
-    const blockedBySetup = busy && (closing ? closingThreads.has(threadId) : lifecycle || method === "turn/start" || method === "turn/steer");
+    const blockedBySetup = busy && (closing ? closingThreads.has(threadId) || method === "thread/discard" : lifecycle || method === "turn/start" || method === "turn/steer");
     const competingTurn = method === "turn/start" && userTurns.has(threadId);
     if (validId && (occupiedFork || blockedBySetup || competingTurn)) {
       const message = occupiedFork ? "Fork destination threadId is already in use."
@@ -351,6 +372,16 @@ export const experimental_providerBridge = {
       : method === "turn/steer" ? turnSteerParamsSchema : undefined);
     if (schema && (!validId || !schema.safeParse(request?.params).success)) {
       experimental_acpProviderBridge.handleLine(applyAntigravityDefaults(JSON.stringify(parsed), parsed).line);
+      return;
+    }
+    if (method === "thread/discard" && activeThreads.get(threadId) !== request!.params.providerThreadId) {
+      // A discard for a superseded session is already satisfied. Do not pass it
+      // through the thread-keyed tracker or translate it into an SDK release.
+      experimental_acpProviderBridge.handleLine(line);
+      return;
+    }
+    if (method === "thread/fork" && sourceIsBusy(request!.params.sourceProviderThreadId)) {
+      process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", id: request!.id, error: { code: -32000, message: "Wait for the source thread to finish before forking." } })}\n`);
       return;
     }
 
@@ -426,7 +457,7 @@ export const experimental_providerBridge = {
           params: { ...request!.params, intent: "release", activeTurnId: null } });
       }
     } else if (lifecycle) {
-      const attempt = { cancelled: false };
+      const attempt = { cancelled: false, restoring: method === "thread/resume" ? request!.params.providerThreadId : undefined };
       openingThreads.set(threadId, attempt);
       completions.set(request!.id, reply => {
         if (attempt.cancelled && reply.result?.providerThreadId) {
@@ -442,7 +473,7 @@ export const experimental_providerBridge = {
           return;
         }
         userTurns.delete(threadId);
-        activeThreads.add(threadId);
+        activeThreads.set(threadId, reply.result.providerThreadId);
         if (method === "thread/fork" || method === "thread/resume") firstRestoredTurns.add(threadId);
         else firstRestoredTurns.delete(threadId);
       });
