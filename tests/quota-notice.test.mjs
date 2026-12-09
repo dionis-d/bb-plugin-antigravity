@@ -28,6 +28,15 @@ test('a missing or unrecognized reset remains unknown', () => {
   }
 });
 
+test('the final text on the assistant close determines the turn outcome', () => {
+  const tracker = createQuotaNoticeTracker();
+  const final = { ...close, text: 'The command succeeded.' };
+  const healthy = [text(notice), final, completed];
+  assert.deepEqual([...tracker.classify('thread', healthy)], healthy);
+  const limited = [...tracker.classify('thread', [{ ...close, text: notice }, completed])];
+  assert.equal(limited.at(-1).status, 'failed');
+});
+
 test('only a final CLI notice in the same completed turn can trigger retry', () => {
   const tracker = createQuotaNoticeTracker();
   for (const deltas of [
