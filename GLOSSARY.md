@@ -1,8 +1,16 @@
 # Antigravity provider
 
-These terms describe stops and limits that users can see in BB.
+These terms describe conversations, stops, and limits that users can see in BB.
 
 ## Language
+
+**Latest-turn fork**
+
+A new thread that starts with the source thread's conversation through its last completed turn.
+
+**Conversation checkpoint**
+
+A point in a thread's history that a provider can use to start a new conversation from an earlier turn. Workspace files have their own history.
 
 **Denied command**
 

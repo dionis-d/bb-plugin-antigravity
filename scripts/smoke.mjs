@@ -79,6 +79,12 @@ try {
     }
     assert.notEqual(session.sessionId, second.sessionId);
     await request('session/load', { sessionId: session.sessionId, cwd, mcpServers: [] });
+    if (initialized.agentCapabilities?.sessionCapabilities?.fork) {
+      const forked = await request('session/fork', { sessionId: session.sessionId, cwd, mcpServers: [] });
+      assert.ok(forked.sessionId);
+      assert.notEqual(forked.sessionId, session.sessionId);
+      console.log('Session fork passed.');
+    }
     console.log('Independent sessions and session load passed.');
   }
   if (process.argv.includes('--prompt')) {

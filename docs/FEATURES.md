@@ -14,6 +14,10 @@ A signed-in Linux test of the plugin from this repository is still pending. For 
 
 ## Features
 
+**Latest-turn forks.** BB can show **Fork into new thread** on a host with an older CLI. When you fork, the ACP bridge starts the CLI on that host and checks its initialize response. If the CLI omits `session/fork`, the fork fails. After a CLI upgrade or downgrade, the next fork uses the new response. [ACP handshake and fork check](https://github.com/get-bb/bb/blob/54a959fe183daecb4c3c6726efdf62c78bcbb31a/packages/provider-bridge-acp/src/bridge/bridge.ts#L2744-L2765)
+
+BB shows the Fork action using one capability shared by all hosts. The plugin checks the source host at dispatch so an older CLI on one host does not disable forks on another. [Host-specific Fork visibility](https://github.com/get-bb/bb/issues/9195)
+
 | Feature | Current integration |
 | --- | --- |
 | Streaming, tools, approvals | Shared BB ACP bridge + custom `antigravity` ACP dialect |
@@ -29,12 +33,18 @@ A signed-in Linux test of the plugin from this repository is still pending. For 
 | Native skills in BB picker | Declared workspace and personal skill directories |
 | Separate child sessions | Distinct ACP session IDs verified; actual concurrent agent work not tested |
 | Existing session load | Native session/load verified; full BB restart recovery not tested |
-| Session fork/rewind | Disabled: CLI initialize does not advertise session/fork |
+| Session fork | Fork from the latest completed turn when the source host's CLI advertises `session/fork`. Earlier-turn forks and rewind require additional ACP support. |
 | Manual compaction | Run `/compact` after a conversation turn. The bridge checks the local CLI transcript for a new system checkpoint before it reports success. Verified with CLI 1.5.18 on Windows. |
 | Subscription quota/usage | Supported via `agy -p "/usage" --output-format json` and `provider-usage.v1` |
 | Native archive/rename | Disabled: bridge does not implement these operations |
 | BB Auto permission profile | Unsupported by the shared ACP bridge |
 | Native plugin-provided skills | Enabled project and personal CLI plugins appear in the BB skills picker |
+
+For example, after turn 5, a direct ACP fork includes turns 1 through 5. With BB's Codex or Claude Code provider, you can also fork at a saved conversation checkpoint for turn 2 and continue from there. The checkpoint selects the conversation history. Restoring files requires a separate workspace operation.
+
+The [bridge fixture](../tests/bridge-fixture.mjs) uses a simulated CLI. It checks the new session ID and the errors for a checkpoint request and a CLI without `session/fork`.
+
+The [recall check](../scripts/smoke-fork-recall.mjs) gives each thread a private code before the bridge restarts. After both threads resume, the check verifies that each thread remembers the shared code and only its own private code.
 
 The sandbox flag may have no effect on an unsupported OS. Full access can approve requests to run outside the sandbox. Native skills are discovered according to the [CLI skill locations](https://antigravity.google/docs/skills); [ACP documentation](https://antigravity.google/docs/ide/extensions/acp/) describes the supported session operations.
 

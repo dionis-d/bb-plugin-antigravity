@@ -41,15 +41,16 @@ Both providers use the same installed Antigravity CLI and sign-in. A check (✅)
 | Lists skills from `~/.gemini/antigravity-cli/skills` in the picker | ❌ | ✅ |
 | Declares the `max` reasoning level for models that offer it | ❌ | ✅ |
 | Verifies a transcript checkpoint after `/compact` | ❌ | ✅ |
+| Forks threads from the latest turn when the CLI supports it | ❌ in 0.51.0. Added later in [get-bb/bb#9124](https://github.com/get-bb/bb/pull/9124). | ✅ |
 | Streams replies, shows tool approvals, and supports `/compact` | ✅ | ✅ |
 | Finds personal, project, and enabled CLI plugin skills | ✅ | ✅ |
 | Sends native system instructions when the CLI supports them | ✅ | ✅ |
 | Supports the CLI Full access flag | ✅ | ✅ |
 | Supports Fast when the model and CLI offer it | ✅ | ✅ |
 
-With native subagents disabled, Antigravity CLI keeps Full access approvals in the BB bridge so it can deny subagent requests.
+With native subagents disabled, Full access uses the bridge's workspace policy for direct ACP file writes. The plugin denies native subagent requests and automatically approves other recognized tool requests under Full access.
 
-**Version note.** Compared with plugin v0.1.19, this checkout adds broader skill discovery, native system instructions, the CLI Full access flag, and service-tier selection. Both providers can now append BB instructions to the native system prompt when the CLI supports it. Fast requires a model and CLI session that offer it. [BB provider definition](https://github.com/get-bb/bb/blob/fff20fa0c690325db8268112f86238a78378ffef/plugins/provider-acp/src/known-agents.ts) | [Plugin capability details](docs/FEATURES.md)
+**Version note.** Compared with plugin v0.1.19, this checkout adds latest-turn thread forking, broader skill discovery, native system instructions, the CLI Full access flag, and service-tier selection. Both providers can now append BB instructions to the native system prompt when the CLI supports it. Fast requires a model and CLI session that offer it. [BB provider definition](https://github.com/get-bb/bb/blob/fff20fa0c690325db8268112f86238a78378ffef/plugins/provider-acp/src/known-agents.ts) | [Plugin capability details](docs/FEATURES.md)
 
 To keep BB's built-in provider and add quota reporting, select `builtin` and leave **Enable usage reporting** on. To compare the two providers in new threads, select `both`. [Provider settings](#settings)
 
@@ -171,13 +172,23 @@ If the tool sends a request to run a command outside the sandbox, the command ca
 
 The plugin stores these boolean preferences. BB and the CLI can retain their normal conversations and diagnostics. Prompts, workspace context, and tool results are processed by Antigravity and its service. Disabling CLI telemetry does not disable service processing or conversation storage. Read [SECURITY.md](SECURITY.md) for the trust and privacy details.
 
+## Fork a conversation
+
+A latest-turn fork starts a separate thread with the conversation through the last completed turn. For example, after the agent proposes two designs, fork the thread. Explore one design in the original thread and the other in the fork. Each thread keeps its own later messages.
+
+To fork a live thread, the CLI must support restoring the original session. After the fork, the original thread uses a new SDK connection. It can ask for permission again even if you previously chose **Allow for session**. The fork has its own session permissions.
+
+The fork itself does not copy or restore workspace files. If both threads edit the same checkout, each sees the other's file changes. Use separate Git worktrees if the two designs need independent edits.
+
+Sunny Modi (@sunnymodi21) contributed the original ACP fork support. [PR #72 changes](https://github.com/dionis-d/bb-plugin-antigravity/pull/72/changes)
+
 ## Limitations
 
 See the [capability comparison](docs/FEATURES.md) for verified features and remaining gaps.
 
 Use `/compact` after a conversation turn to reduce its context. BB confirms completion from the new checkpoint in the local Antigravity transcript.
 
-Automatic CLI installation, conversation forking, and native thread archive/rename synchronization are not advertised. The plugin depends on your installed CLI and the shared BB ACP bridge.
+Automatic CLI installation, checkpoint forking, and native thread archive/rename synchronization are not advertised. BB can show Fork on every host. A latest-turn fork succeeds only if the CLI on the source host advertises `session/fork`. [Fork availability](docs/FEATURES.md#features)
 
 ## Troubleshooting
 
@@ -265,6 +276,14 @@ The smoke check creates a real CLI session in a temporary workspace and verifies
 ```sh
 npm run smoke -- --prompt
 ```
+
+To test conversation recall on a signed-in CLI, run this optional check. It sends six model prompts and uses subscription quota.
+
+```sh
+node --experimental-strip-types scripts/smoke-fork-recall.mjs
+```
+
+Before the fork, the check gives the source thread a shared code. It then gives each thread a different private code and restarts the bridge. After both threads resume, each must return the shared code and its own private code. Each must report `UNKNOWN` for the other thread's code. The check removes both test sessions.
 
 See [review notes](docs/REVIEW.md) and the [release checklist](docs/RELEASE.md) before publishing. Published npm packages exclude source maps because they can contain local build paths.
 

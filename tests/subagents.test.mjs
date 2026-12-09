@@ -85,6 +85,7 @@ test('keeps CLI permission checks when a thread disables native subagents', () =
     ['thread/start', { providerSubagentsEnabled: false }],
     ['turn/start', {}],
     ['thread/resume', { subagentsDisabled: true }],
+    ['thread/fork', { subagentsDisabled: true }],
   ]) {
     const result = controller.rememberAndTransformRequest(request(method, 'thread', {
       providerOptions: { ...settings, acpLaunchSpec: launch },

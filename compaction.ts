@@ -1,6 +1,6 @@
 import { closeSync, fstatSync, openSync, readSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { isStandaloneBuiltinCompactCommand, threadStopParamsSchema, turnStartParamsSchema } from "@get-bb/plugin-sdk/provider-bridge";
+import { isStandaloneBuiltinCompactCommand, turnStartParamsSchema } from "@get-bb/plugin-sdk/provider-bridge";
 import { hostHomeDirectory } from "./cli.ts";
 
 const sessionIdPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
@@ -12,7 +12,6 @@ interface PendingCheckpoint {
   offset: number;
   inode: bigint;
   started: boolean;
-  stop?: { id: string | number; release: boolean };
 }
 
 // Read only the new records. Never publish conversation text in a diagnostic.
@@ -46,14 +45,16 @@ export function createCompactionVerifier(home = hostHomeDirectory()) {
   // The SDK can await session options before marking a turn active.
   const starting = new Map<string | number, string>();
   return {
-    prepare(request: any): string | undefined {
-      if (request?.method === "thread/stop") {
-        const attempt = pending.get(request.params?.threadId);
-        if (attempt && !attempt.stop && threadStopParamsSchema.safeParse(request.params).success) {
-          // The SDK acknowledges redundant stops before the original stop has settled.
-          attempt.stop = { id: request.id, release: request.params.intent === "release" };
-        }
+    isPending(threadId: string) {
+      return pending.has(threadId);
+    },
+    release(threadId: string) {
+      pending.delete(threadId);
+      for (const [id, thread] of starting) {
+        if (thread === threadId) starting.delete(id);
       }
+    },
+    prepare(request: any): string | undefined {
       if (request?.method !== "turn/start") return;
       const params = turnStartParamsSchema.safeParse(request.params);
       if (!params.success || (typeof request.id !== "string" && typeof request.id !== "number")) return;
@@ -78,11 +79,9 @@ export function createCompactionVerifier(home = hostHomeDirectory()) {
     verify(message: any) {
       if (message?.id !== undefined && (message.result || message.error)) starting.delete(message.id);
       if (!pending.size) return;
-      if (message?.id !== undefined && (message.error || message.result?.ok)) {
+      if (message?.id !== undefined && message.error) {
         for (const [thread, attempt] of pending) {
-          if ((message.error && attempt.requestId === message.id) ||
-              (message.result?.ok && attempt.stop?.release && attempt.stop.id === message.id)) pending.delete(thread);
-          else if (message.error && attempt.stop?.id === message.id) delete attempt.stop;
+          if (attempt.requestId === message.id) pending.delete(thread);
         }
       }
       if (message?.method !== "thread/delta") return;
