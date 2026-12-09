@@ -48,7 +48,7 @@ Both providers use the same installed Antigravity CLI and sign-in. A check (✅)
 | Supports the CLI Full access flag | ✅ | ✅ |
 | Supports Fast when the model and CLI offer it | ✅ | ✅ |
 
-With native subagents disabled, Antigravity CLI keeps Full access approvals in the BB bridge so it can deny subagent requests.
+With native subagents disabled, Full access uses the bridge's workspace policy for direct ACP file writes. The plugin denies native subagent requests and automatically approves other recognized tool requests under Full access.
 
 **Version note.** Compared with plugin v0.1.19, this checkout adds latest-turn thread forking, broader skill discovery, native system instructions, the CLI Full access flag, and service-tier selection. Both providers can now append BB instructions to the native system prompt when the CLI supports it. Fast requires a model and CLI session that offer it. [BB provider definition](https://github.com/get-bb/bb/blob/fff20fa0c690325db8268112f86238a78378ffef/plugins/provider-acp/src/known-agents.ts) | [Plugin capability details](docs/FEATURES.md)
 
