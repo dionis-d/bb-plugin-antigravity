@@ -57,5 +57,15 @@ test('approval is opt-in, isolated by thread and honors denied escalation', () =
   });
   assert.equal(interceptApproval(request('forked-enabled', approval('tool_use'))), true);
   assert.equal(interceptApproval(request('forked-denied', approval('tool_use'))), false);
+  for (const method of ['thread/stop', 'thread/discard']) {
+    rememberApprovalSetting({ method: 'thread/fork', params: {
+      threadId: 'temporary-child', sourceProviderThreadId: 'session', cwd: process.cwd(),
+      instructionMode: 'append', options: options(true),
+    } });
+    assert.equal(interceptApproval(request('temporary-child', approval('tool_use'))), true);
+    rememberApprovalSetting({ method, params: { threadId: 'temporary-child' } });
+    assert.equal(interceptApproval(request('temporary-child', approval('tool_use'))), false);
+    assert.equal(interceptApproval(request('forked-enabled', approval('tool_use'))), true);
+  }
 });
 

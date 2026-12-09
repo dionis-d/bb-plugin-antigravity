@@ -6,14 +6,18 @@ import {
   threadStartParamsSchema,
   threadResumeParamsSchema,
   threadForkParamsSchema,
+  threadStopParamsSchema,
+  threadDiscardParamsSchema,
+  isStandaloneBuiltinCompactCommand,
   turnStartParamsSchema,
+  turnSteerParamsSchema,
 } from "@get-bb/plugin-sdk/provider-bridge";
 import type { ProviderHealthResult, ProviderInstallationStatus } from "@get-bb/plugin-sdk/provider-bridge";
 import { createBackgroundTaskTracker, defaultBackgroundTaskStatePath } from "./background-tasks.ts";
 import { ANTIGRAVITY_ACP_DIALECT_ID, applyThreadCommandDescriptions, onToolUpdate, registerAntigravityAcpDialect } from "./dialect.ts";
 import { modeControlOutput } from "./mode-controls.ts";
 import { mapPromptMode } from "./prompt-mode.ts";
-import { interceptSubagentApproval, isSubagentApprovalForDisabledThread, transformSubagentRequest, usesRestrictedFullAccess } from "./subagents.ts";
+import { BB_SUBAGENT_DELEGATION_INSTRUCTIONS, interceptSubagentApproval, isSubagentApprovalForDisabledThread, snapshotSubagentThread, transformSubagentRequest, usesRestrictedFullAccess } from "./subagents.ts";
 import { antigravityUsageHostContract, readAntigravityProviderUsage } from "./usage.ts";
 import { resolveAntigravityLaunchSpec } from "./cli.ts";
 import { createCompactionVerifier } from "./compaction.ts";
@@ -95,6 +99,80 @@ function missingCliResponse(method: unknown) {
 let stdoutFilterInstalled = false;
 const autoApproveThreads = new Map<string, boolean>();
 const commandDescriptionsThreads = new Map<string, boolean>();
+const activeThreads = new Set<string>();
+const firstRestoredTurns = new Set<string>();
+const userTurns = new Map<string, { accepted: boolean }>();
+const openingThreads = new Map<string, { cancelled: boolean }>();
+const closingThreads = new Set<string>();
+const completions = new Map<string | number, (message: any) => void | "hide">();
+const lifecycleSchemas = new Map<string, { safeParse(params: unknown): { success: boolean } }>([
+  ["thread/start", threadStartParamsSchema],
+  ["thread/resume", threadResumeParamsSchema],
+  ["thread/fork", threadForkParamsSchema],
+  ["thread/stop", threadStopParamsSchema],
+  ["thread/discard", threadDiscardParamsSchema],
+]);
+
+function clearThreadPolicy(threadId: string) {
+  const stop = { method: "thread/stop", params: { threadId } };
+  rememberApprovalSetting(stop);
+  transformSubagentRequest("", stop);
+  userTurns.delete(threadId);
+  firstRestoredTurns.delete(threadId);
+  activeThreads.delete(threadId);
+}
+
+function snapshotPolicy(threadId: string) {
+  const restoreSubagents = snapshotSubagentThread(threadId);
+  const approval = autoApproveThreads.get(threadId);
+  const descriptions = commandDescriptionsThreads.get(threadId);
+  return () => {
+    restoreSubagents();
+    if (approval === undefined) autoApproveThreads.delete(threadId);
+    else autoApproveThreads.set(threadId, approval);
+    if (descriptions === undefined) commandDescriptionsThreads.delete(threadId);
+    else commandDescriptionsThreads.set(threadId, descriptions);
+  };
+}
+
+function finishCancelledSetup(threadId: string, providerThreadId: string) {
+  // Stop may have arrived before the SDK registered its new process. Keep the
+  // reservation until that late session has actually been released.
+  const id = crypto.randomUUID();
+  completions.set(id, message => {
+    openingThreads.delete(threadId);
+    if (!message.error) clearThreadPolicy(threadId);
+    else activeThreads.add(threadId);
+    return "hide";
+  });
+  queueMicrotask(() => experimental_acpProviderBridge.handleLine(JSON.stringify({
+    jsonrpc: "2.0", id, method: "thread/stop",
+    params: { threadId, providerThreadId, intent: "release", activeTurnId: null },
+  })));
+}
+
+function observeThreadReply(line: string): string[] {
+  let message;
+  try { message = JSON.parse(line); } catch { return [line]; }
+  const complete = completions.get(message?.id);
+  if (complete && !message.method && (message.result || message.error)) {
+    completions.delete(message.id);
+    if (complete(message) === "hide") return [];
+    line = JSON.stringify(message);
+  }
+  if (message?.method === "thread/delta") {
+    const { threadId, deltas } = message.params;
+    const turn = userTurns.get(threadId);
+    if (turn?.accepted && Array.isArray(deltas)) {
+      const boundary = deltas.find(delta => delta.kind === "turn.boundary");
+      if (boundary || deltas.some(delta => delta.kind === "provider.error" && delta.settlesTurn)) {
+        userTurns.delete(threadId);
+        if (boundary?.status === "completed") firstRestoredTurns.delete(threadId);
+      }
+    }
+  }
+  return [line];
+}
 
 function unsupportedSessionMessage(request: Record<string, any> | null): string | undefined {
   const method = request?.method;
@@ -150,9 +228,6 @@ function applyAntigravityDefaults(line: string, parsed: unknown): { line: string
   const providerOptions = options?.providerOptions && typeof options.providerOptions === "object" && !Array.isArray(options.providerOptions)
     ? (options.providerOptions as Record<string, any>)
     : null;
-  if (typeof params.threadId === "string" && typeof providerOptions?.commandDescriptionsEnabled === "boolean") {
-    commandDescriptionsThreads.set(params.threadId, providerOptions.commandDescriptionsEnabled);
-  }
   if (providerOptions && (!providerOptions.acpDialect || providerOptions.acpDialect === "acp" ||
       providerOptions.acpDialect === "antigravity")) {
     const updated = {
@@ -218,9 +293,8 @@ function ensureStdoutFilter() {
   });
   const output = modeControlOutput(
     interceptApproval,
-    line => backgroundTaskTracker.processStdoutLine(
-      applyThreadCommandDescriptions(line, commandDescriptionsThreads),
-    ),
+    line => observeThreadReply(line).flatMap(reply =>
+      backgroundTaskTracker.processStdoutLine(applyThreadCommandDescriptions(reply, commandDescriptionsThreads))),
     compaction.verify,
   );
   output.on("data", chunk => write(chunk));
@@ -257,6 +331,29 @@ export const experimental_providerBridge = {
       return;
     }
 
+    const method = request?.method;
+    const threadId = request?.params?.threadId;
+    const lifecycle = lifecycleSchemas.get(method);
+    const closing = method === "thread/stop" || method === "thread/discard";
+    const opening = openingThreads.get(threadId);
+    const busy = !!opening || closingThreads.has(threadId);
+    const validId = request?.jsonrpc === "2.0" && (typeof request.id === "string" || typeof request.id === "number");
+    const occupiedFork = method === "thread/fork" && (activeThreads.has(threadId) || busy);
+    const blockedBySetup = busy && (closing ? closingThreads.has(threadId) : lifecycle || method === "turn/start" || method === "turn/steer");
+    const competingTurn = method === "turn/start" && userTurns.has(threadId);
+    if (validId && (occupiedFork || blockedBySetup || competingTurn)) {
+      const message = occupiedFork ? "Fork destination threadId is already in use."
+        : competingTurn ? "A turn is already active." : "Thread setup or shutdown is in progress.";
+      process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", id: request.id, error: { code: -32000, message } })}\n`);
+      return;
+    }
+    const schema = lifecycle ?? (method === "turn/start" ? turnStartParamsSchema
+      : method === "turn/steer" ? turnSteerParamsSchema : undefined);
+    if (schema && (!validId || !schema.safeParse(request?.params).success)) {
+      experimental_acpProviderBridge.handleLine(applyAntigravityDefaults(JSON.stringify(parsed), parsed).line);
+      return;
+    }
+
     if (parsed !== null) line = JSON.stringify(parsed);
     const withDefaults = applyAntigravityDefaults(line, parsed);
     // Runs first: a steer into a held turn is rewritten to turn/start, which the transforms below
@@ -265,8 +362,20 @@ export const experimental_providerBridge = {
     const routed = inbound.request === withDefaults.parsed
       ? withDefaults
       : { line: JSON.stringify(inbound.request), parsed: inbound.request };
-    const subagentTransformed = transformSubagentRequest(routed.line, routed.parsed);
-    rememberApprovalSetting(routed.parsed);
+    const routedRequest = routed.parsed as Record<string, any> | null;
+    const turn = routedRequest?.method === "turn/start" ? turnStartParamsSchema.safeParse(routedRequest.params) : undefined;
+    const rollback = (lifecycle && !closing || turn?.success) ? snapshotPolicy(threadId) : undefined;
+    // Keep the active policy until release completes. Setup and prompt permission
+    // requests can arrive before their corresponding JSON-RPC success responses.
+    const subagentTransformed = closing ? { ...routed, providerSubagentsEnabled: true }
+      : transformSubagentRequest(routed.line, routed.parsed);
+    if (!closing) {
+      rememberApprovalSetting(routed.parsed);
+      const descriptions = routedRequest?.params?.options?.providerOptions?.commandDescriptionsEnabled;
+      if (!lifecycle && !turn && typeof threadId === "string" && typeof descriptions === "boolean") {
+        commandDescriptionsThreads.set(threadId, descriptions);
+      }
+    }
     const closeDeltas = inbound.deltas;
     if (closeDeltas.length > 0) {
       const stopThreadId = (subagentTransformed.parsed as Record<string, any> | null)?.params?.threadId;
@@ -299,10 +408,64 @@ export const experimental_providerBridge = {
     }
     const compactError = compaction.prepare(subagentTransformed.parsed);
     if (compactError) {
+      rollback?.();
       process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", id: request?.id, error: { code: -32000, message: compactError } })}\n`);
       return;
     }
-    const forwardedLine = mapPromptMode(subagentTransformed.line, subagentTransformed.parsed);
+    let forwardedLine = mapPromptMode(subagentTransformed.line, subagentTransformed.parsed);
+    if (closing) {
+      closingThreads.add(threadId);
+      if (opening) opening.cancelled = true;
+      completions.set(request!.id, reply => {
+        closingThreads.delete(threadId);
+        if (!reply.error && !openingThreads.has(threadId)) clearThreadPolicy(threadId);
+      });
+      if (method === "thread/discard") {
+        // The SDK's discard handler is only an acknowledgement.
+        forwardedLine = JSON.stringify({ ...request, method: "thread/stop",
+          params: { ...request!.params, intent: "release", activeTurnId: null } });
+      }
+    } else if (lifecycle) {
+      const attempt = { cancelled: false };
+      openingThreads.set(threadId, attempt);
+      completions.set(request!.id, reply => {
+        if (attempt.cancelled && reply.result?.providerThreadId) {
+          finishCancelledSetup(threadId, reply.result.providerThreadId);
+          delete reply.result;
+          reply.error = { code: -32000, message: "Thread setup was stopped." };
+          return;
+        }
+        openingThreads.delete(threadId);
+        if (reply.error) {
+          if (attempt.cancelled) clearThreadPolicy(threadId);
+          else rollback?.();
+          return;
+        }
+        userTurns.delete(threadId);
+        activeThreads.add(threadId);
+        if (method === "thread/fork" || method === "thread/resume") firstRestoredTurns.add(threadId);
+        else firstRestoredTurns.delete(threadId);
+      });
+    }
+    if (turn?.success && validId && !isStandaloneBuiltinCompactCommand(turn.data.input)) {
+      if (firstRestoredTurns.has(threadId) && !subagentTransformed.providerSubagentsEnabled) {
+        // The SDK clears pending instructions on fork/load. Use its first-prompt
+        // fallback with a fixed plugin instruction in a separate input block.
+        const forwarded = JSON.parse(forwardedLine);
+        forwarded.params.input.unshift({ type: "text", visibility: "agent-only",
+          text: `<system_instructions>\n${BB_SUBAGENT_DELEGATION_INSTRUCTIONS}\n</system_instructions>` });
+        forwardedLine = JSON.stringify(forwarded);
+      }
+      const current = { accepted: false };
+      userTurns.set(threadId, current);
+      completions.set(request.id, reply => {
+        if (userTurns.get(threadId) !== current) return;
+        if (reply.error) {
+          userTurns.delete(threadId);
+          rollback?.();
+        } else current.accepted = true;
+      });
+    }
     experimental_acpProviderBridge.handleLine(forwardedLine);
   },
 };
