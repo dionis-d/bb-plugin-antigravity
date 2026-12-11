@@ -1006,6 +1006,7 @@ const systemPromptCapability = z.object({
 
 export const antigravityAcpDialect: AcpDialect = {
   id: ANTIGRAVITY_ACP_DIALECT_ID,
+  deferBridgeTools: true,
   systemPromptParams(instructions, capabilities) {
     if (systemPromptCapability.safeParse(capabilities.meta).success) {
       return { _meta: { antigravity: { systemPrompt: { append: instructions } } } };
