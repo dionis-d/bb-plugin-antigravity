@@ -3,7 +3,7 @@
   "version": "0.1.19",
   "type": "module",
   "license": "MIT",
-  "description": "Use the installed Antigravity CLI as an ACP agent in BB.",
+  "description": "Plan and build with Google Antigravity in BB. Track background work and check your model quota in the sidebar.",
   "keywords": [
     "bb-plugin",
     "antigravity",
@@ -45,7 +45,7 @@
   },
   "bb": {
     "name": "Antigravity Provider",
-    "description": "Plan and code with Google Antigravity inside BB. Choose a model and reasoning level, review tool requests, and check quota and reset times. Requires the standalone CLI and an eligible account. Antigravity quota or charges apply. Tested on Windows and expected to work on Linux.",
+    "description": "Bring your Antigravity models into BB. Go from plan to code in one thread, track background commands, and see when your model quota resets. Uses your existing Antigravity CLI sign-in.",
     "branding": {
       "icon": "./assets/icon.svg"
     },

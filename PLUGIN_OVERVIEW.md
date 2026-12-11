@@ -1,3 +1,11 @@
+## From plan to code in one BB thread
+
+Bring your Antigravity models into BB with the CLI sign-in you already use. Start in **Plan** to work through an approach, then switch to **Build** to implement it. While Antigravity works, follow background commands and agents in the sidebar and review requests that need your approval.
+
+Working near a limit? Check usage by model group and see when your quota resets, right in BB, when the CLI reports it.
+
+Install **Antigravity Provider**, then select **Antigravity CLI** when you start a thread. [Set up the CLI and sign in](https://github.com/ols-md/bb-plugin-antigravity#getting-started)
+
 ## Models and reasoning
 
 The model picker uses the choices available to your Antigravity account and CLI version. Examples include Gemini 4 Hydrogen, Orchestrator with a Neon, Carbon, or Argon planner, Claude Opus 5.5, and Claude Sonnet 5.5. The reasoning options depend on the model and plugin version. [Antigravity model guide](https://antigravity.google/docs/models)
@@ -8,6 +16,9 @@ The model picker uses the choices available to your Antigravity account and CLI 
 - Read replies as they arrive and see background commands and agents while they run. Tool cards can show command descriptions, exit codes, and requests to run outside the sandbox.
 - View quota used and reset times by model group in the usage sidebar or **Settings → Usage limits** when the CLI reports them.
 - Use the BB skills picker to find personal and workspace Antigravity skills.
+
+## Provider settings
+
 - **Antigravity provider** (`providerMode`) selects the provider in BB. The default is `plugin`, which shows Antigravity CLI and disables BB's built-in Antigravity provider.
 - If you select `builtin`, the plugin hides Antigravity CLI and enables BB's built-in Antigravity provider.
 - If you select `both`, the plugin shows Antigravity CLI. If this plugin disabled BB's built-in Antigravity provider, the plugin enables it again.

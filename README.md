@@ -8,16 +8,13 @@
 [![Public repository checks on main](https://github.com/ols-md/bb-plugin-antigravity/actions/workflows/checks.yml/badge.svg?branch=main)](https://github.com/ols-md/bb-plugin-antigravity/actions/workflows/checks.yml)
 [![MIT license](https://img.shields.io/github/license/ols-md/bb-plugin-antigravity)](LICENSE)
 
-Plan and code in [BB](https://getbb.app) with your installed Google Antigravity CLI and existing sign-in.
+**Take a task from plan to code with Google Antigravity in BB.** Use your existing CLI sign-in, choose a model, and switch from Plan to Build when you're ready. As the work runs, you can see which commands are still active and which ones need your approval.
 
-**[Install from the BB Community marketplace](https://getbb.app/marketplace/antigravity-cli)** · [Setup](#getting-started) · [Contribute](#development) · [Security](SECURITY.md)
+**[Install Antigravity Provider from the BB marketplace](https://getbb.app/marketplace/antigravity-cli)** | [Set up the CLI](#getting-started)
 
-**Experimental.** We tested the plugin on Windows with Antigravity CLI 1.5.18 signed in. We expect it to work on Linux. macOS still needs validation. [Linux test results](docs/FEATURES.md#linux)
-
-- Choose an available model and reasoning level in the BB provider picker.
-- Use the CLI's native Plan mode to outline a task. Switch to Build to implement it.
-- Review tool approval requests in BB with the default permission settings.
-- See quota used and reset times in the usage sidebar and in **Settings → Usage limits** when the CLI reports them.
+- **Choose how to tackle each task.** Pick a model and reasoning level from the options your account offers.
+- **Follow long-running work.** Track background commands and agents in the sidebar. When a command needs approval, review the request in BB.
+- **See when your quota resets.** Check usage and reset times by model group when the CLI reports them.
 
 ## Preview
 
@@ -55,6 +52,8 @@ With native subagents disabled, Full access uses the bridge's workspace policy f
 To use BB's built-in provider, select `builtin`. On hosts without built-in usage support, leave **Enable usage reporting** on to get usage from the plugin. To compare the two providers in new threads, select `both`. [Provider settings](#settings)
 
 ## Getting started
+
+**Experimental.** We tested the plugin on Windows with Antigravity CLI 1.5.18 signed in. We expect it to work on Linux. macOS still needs validation. [Linux test results](docs/FEATURES.md#linux)
 
 ### 1. Prepare the agent host
 
