@@ -31,8 +31,15 @@ async function checkWeather() {
     assert.deepEqual(tools.map(tool => tool.name), ['visible_tool', 'bb_search_tools', 'bb_call_tool']);
     const found = await request('tools/call', { name: 'bb_search_tools', arguments: { query: 'weather' } });
     assert.equal(JSON.parse(found.content[0].text).tools[0].name, 'weather_probe');
-    const args = { name: 'weather_probe', arguments: { city: 'Sample City' } };
-    const update = { toolCallId: 'weather', title: 'Run mcp_bb-bridge_bb_call_tool', kind: 'other', rawInput: args };
+    const wrapper = process.env.FAKE_AGY_MCP_WRAPPER;
+    const city = { city: 'Sample City' };
+    const args = { name: 'weather_probe', ...wrapper === 'omitted' ? {} : {
+      arguments: wrapper === 'encoded' ? JSON.stringify(city) : city,
+    } };
+    const update = wrapper !== 'generic'
+      ? { toolCallId: 'weather', title: 'MCP Tool bb_call_tool', kind: 'execute',
+          rawInput: { ServerName: 'bb-bridge', ToolName: 'bb_call_tool', Arguments: args } }
+      : { toolCallId: 'weather', title: 'Run mcp_bb-bridge_bb_call_tool', kind: 'other', rawInput: args };
     send({ method: 'session/update', params: { sessionId, update: { ...update, sessionUpdate: 'tool_call', status: 'pending' } } });
     const called = await request('tools/call', { name: 'bb_call_tool', arguments: args });
     assert.equal(called.isError ?? false, false, JSON.stringify(called));

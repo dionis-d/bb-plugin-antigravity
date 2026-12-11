@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
+import { experimental_toolPresentation } from "@get-bb/plugin-sdk/provider-bridge";
 import {
   experimental_registerAcpDialect,
   type AcpDialect,
@@ -1004,6 +1005,23 @@ const systemPromptCapability = z.object({
   antigravity: z.object({ systemPrompt: z.object({ append: z.literal(true) }) }),
 });
 
+const bbToolArguments = z.record(z.string(), z.json());
+const deferredBbToolInput = z.object({
+  ServerName: z.literal("bb-bridge"),
+  ToolName: z.literal("bb_call_tool"),
+  Arguments: z.object({
+    name: z.string().min(1),
+    arguments: z.preprocess(value => {
+      if (typeof value !== "string") return value;
+      try {
+        return JSON.parse(value);
+      } catch {
+        return value;
+      }
+    }, bbToolArguments).default({}),
+  }),
+});
+
 export const antigravityAcpDialect: AcpDialect = {
   id: ANTIGRAVITY_ACP_DIALECT_ID,
   deferBridgeTools: true,
@@ -1013,7 +1031,18 @@ export const antigravityAcpDialect: AcpDialect = {
     }
   },
   toolIdentity: ((event: AcpToolUpdateEvent) => toolIdentity(event) ?? undefined) as any,
-  classifyToolCall: ((event: AcpToolUpdateEvent) => classifyToolCall(event) ?? undefined) as any,
+  classifyToolCall(event) {
+    // Antigravity reports MCP calls as execute events with nested arguments.
+    const call = deferredBbToolInput.safeParse(event.rawInput);
+    if (call.success) {
+      const { name, arguments: args } = call.data.Arguments;
+      return {
+        item: { type: "tool", tool: name, server: "bb", args },
+        presentation: experimental_toolPresentation(name),
+      };
+    }
+    return (classifyToolCall(event) ?? undefined) as ReturnType<NonNullable<AcpDialect["classifyToolCall"]>>;
+  },
   normalizeCommandEvent,
   commandResult: ((event: AcpToolUpdateEvent) => {
     const res = commandResult(event);
