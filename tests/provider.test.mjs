@@ -26,12 +26,14 @@ test('registers provider capabilities and scopes the CLI permission flag to Full
         assert.deepEqual(providerMode.options, ['plugin', 'builtin', 'both']);
         assert.deepEqual(providerMode.experimental_optionLabels, {
           plugin: 'Antigravity CLI (this plugin only)',
-          builtin: "BB's built-in Antigravity provider (plugin adds usage only)",
+          builtin: "BB's built-in Antigravity provider",
           both: 'Show both providers',
         });
         assert.deepEqual(Object.keys(descriptors).slice(0, 2), ['providerMode', 'usageEnabled']);
         assert.equal(descriptors.usageEnabled.default, true);
         assert.equal(descriptors.usageEnabled.label, 'Enable usage reporting');
+        assert.match(providerMode.description, /reports usage when it has usage support/);
+        assert.match(descriptors.usageEnabled.description, /If the built-in provider has usage support on a host, BB controls its usage report/);
         return { get: async () => ({}), onChange() {} };
       },
     },

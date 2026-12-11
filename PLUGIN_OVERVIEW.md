@@ -11,7 +11,7 @@ The model picker uses the choices available to your Antigravity account and CLI 
 - **Antigravity provider** (`providerMode`) selects the provider in BB. The default is `plugin`, which shows Antigravity CLI and disables BB's built-in Antigravity provider.
 - If you select `builtin`, the plugin hides Antigravity CLI and enables BB's built-in Antigravity provider.
 - If you select `both`, the plugin shows Antigravity CLI. If this plugin disabled BB's built-in Antigravity provider, the plugin enables it again.
-- **Enable usage reporting** shows Antigravity quota limits and reset times. Usage reporting is on by default.
+- **Enable usage reporting** lets the plugin report Antigravity quota limits and reset times. Plugin usage reporting is on by default. BB controls usage from the built-in Antigravity provider.
 - In plugin settings, you can also request the CLI terminal sandbox for new threads or disable native subagents.
 
 If you hide Antigravity CLI, active Antigravity CLI turns continue.

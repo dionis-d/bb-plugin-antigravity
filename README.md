@@ -52,7 +52,7 @@ With native subagents disabled, Full access uses the bridge's workspace policy f
 
 **Version note.** Compared with plugin v0.1.19, this checkout adds latest-turn thread forking, broader skill discovery, native system instructions, the CLI Full access flag, and service-tier selection. Both providers can now append BB instructions to the native system prompt when the CLI supports it. Fast requires a model and CLI session that offer it. [BB provider definition](https://github.com/get-bb/bb/blob/fff20fa0c690325db8268112f86238a78378ffef/plugins/provider-acp/src/known-agents.ts) | [Plugin capability details](docs/FEATURES.md)
 
-To keep BB's built-in provider and add quota reporting, select `builtin` and leave **Enable usage reporting** on. To compare the two providers in new threads, select `both`. [Provider settings](#settings)
+To use BB's built-in provider, select `builtin`. On hosts without built-in usage support, leave **Enable usage reporting** on to get usage from the plugin. To compare the two providers in new threads, select `both`. [Provider settings](#settings)
 
 ## Getting started
 
@@ -148,7 +148,7 @@ Open **Settings → Installed plugins → Antigravity Provider**.
   - `plugin` (default) shows Antigravity CLI and disables BB's built-in Antigravity provider.
   - `builtin` hides Antigravity CLI and enables BB's built-in Antigravity provider.
   - `both` shows Antigravity CLI. If the plugin disabled BB's built-in Antigravity provider, the plugin enables it again.
-- **Enable usage reporting** shows Antigravity quota limits and reset times in BB. Usage reporting is on by default.
+- **Enable usage reporting** lets the plugin report Antigravity quota limits and reset times. Plugin usage reporting is on by default. BB controls usage from the built-in Antigravity provider.
 
 If you hide Antigravity CLI, active Antigravity CLI turns continue.
 

@@ -35,7 +35,7 @@ BB shows the Fork action using one capability shared by all hosts. The plugin ch
 | Existing session load | Native session/load verified; full BB restart recovery not tested |
 | Session fork | Fork from the latest completed turn when the source host's CLI advertises `session/fork`. Earlier-turn forks and rewind require additional ACP support. |
 | Manual compaction | Run `/compact` after a conversation turn. The bridge checks the local CLI transcript for a new system checkpoint before it reports success. Verified with CLI 1.5.18 on Windows. |
-| Subscription quota/usage | Supported via `agy -p "/usage" --output-format json` and `provider-usage.v1` |
+| Subscription quota/usage | The plugin uses `agy usage --json` and `provider-usage.v1`. Older CLIs use `agy -p "/usage" --output-format json`. |
 | Native archive/rename | Disabled: bridge does not implement these operations |
 | BB Auto permission profile | Unsupported by the shared ACP bridge |
 | Native plugin-provided skills | Enabled project and personal CLI plugins appear in the BB skills picker |
