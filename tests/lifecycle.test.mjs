@@ -13,7 +13,7 @@ const compact = { type: 'text', text: '/compact', mentions: [{ start: 0, end: 8,
   kind: 'command', trigger: '/', name: 'compact', source: 'command', origin: 'builtin', label: 'compact', argumentHint: null,
 } }] };
 
-async function startHost(t, agent = './lifecycle-acp.mjs') {
+async function startHost(t, agent = './lifecycle-acp.mjs', env = {}) {
   const cwd = await mkdtemp(join(tmpdir(), 'bb-lifecycle-'));
   const host = spawn(process.execPath, ['--experimental-strip-types', fixture('./health-bridge-fixture.mjs'), '--interactive'], {
     env: { ...process.env, USERPROFILE: cwd, HOME: cwd }, windowsHide: true, stdio: ['pipe', 'pipe', 'inherit'],
@@ -46,15 +46,15 @@ async function startHost(t, agent = './lifecycle-acp.mjs') {
   const request = (method, params) => reply(dispatch(method, params));
   const options = { permissionMode: 'accept-edits', permissionScope: 'workspace', approvalReviewer: 'user', permissionEscalation: 'ask',
     providerOptions: { acpLaunchSpec: { displayName: 'Synthetic ACP', command: process.execPath,
-      args: [fixture(agent)], env: {} } } };
+      args: [fixture(agent)], env } } };
   const threadId = 'source';
   const base = { cwd, instructionMode: 'append', options, threadId };
   await request('initialize', { protocolVersion: 1, client: { name: 'test', version: '1' } });
   return { cwd, base, options, threadId, send, until, request, dispatch, reply };
 }
 
-test('Antigravity discovers and runs a deferred BB tool under its own name', { timeout: 30000 }, async t => {
-  const { base, options, request, send, until } = await startHost(t, './deferred-tool-acp.mjs');
+async function checkDeferredTool(t, mcpWrapper) {
+  const { base, options, request, send, until } = await startHost(t, './deferred-tool-acp.mjs', { FAKE_AGY_MCP_WRAPPER: mcpWrapper });
   const start = await request('thread/start', {
     ...base,
     options: { ...options, instructions: 'Report the synthetic weather.' },
@@ -80,14 +80,26 @@ test('Antigravity discovers and runs a deferred BB tool under its own name', { t
   const call = await collectUntil(message => message.method === 'item/tool/call' || isBoundary(message));
   assert.equal(call.method, 'item/tool/call', JSON.stringify(deltas));
   assert.equal(call.params.tool, 'weather_probe');
-  assert.deepEqual(call.params.arguments, { city: 'Sample City' });
+  const expectedArgs = mcpWrapper === 'omitted' ? {} : { city: 'Sample City' };
+  assert.deepEqual(call.params.arguments, expectedArgs);
   send({ id: call.id, result: { success: true, contentItems: [{ type: 'inputText', text: 'Sunny' }] } });
   await collectUntil(isBoundary);
-  const item = deltas.find(delta => delta.item?.tool === 'weather_probe')?.item;
+  const item = deltas.find(delta => delta.kind === 'item.close' && delta.item?.tool === 'weather_probe')?.item;
   assert.equal(item?.server, 'bb', JSON.stringify(deltas));
+  assert.deepEqual(item?.args, expectedArgs);
   assert.equal(deltas.filter(delta => delta.kind === 'item.textDelta' && delta.channel === 'agentMessage')
     .map(delta => delta.text).join(''), 'Sunny');
-});
+}
+
+for (const [label, mcpWrapper] of [
+  ['generic ACP', 'generic'],
+  ['Antigravity MCP', 'object'],
+  ['Antigravity MCP with encoded arguments', 'encoded'],
+  ['Antigravity MCP without arguments', 'omitted'],
+]) {
+  test(`Antigravity discovers and displays a deferred BB tool from ${label} updates`, { timeout: 30000 },
+    t => checkDeferredTool(t, mcpWrapper));
+}
 
 test('fork waits for source turns and only a matching discard releases the session and compact', { timeout: 30000 }, async t => {
   const { cwd, base, options, threadId, send, until, request, dispatch } = await startHost(t);
