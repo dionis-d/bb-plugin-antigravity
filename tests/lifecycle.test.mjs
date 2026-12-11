@@ -13,7 +13,7 @@ const compact = { type: 'text', text: '/compact', mentions: [{ start: 0, end: 8,
   kind: 'command', trigger: '/', name: 'compact', source: 'command', origin: 'builtin', label: 'compact', argumentHint: null,
 } }] };
 
-async function startHost(t) {
+async function startHost(t, agent = './lifecycle-acp.mjs') {
   const cwd = await mkdtemp(join(tmpdir(), 'bb-lifecycle-'));
   const host = spawn(process.execPath, ['--experimental-strip-types', fixture('./health-bridge-fixture.mjs'), '--interactive'], {
     env: { ...process.env, USERPROFILE: cwd, HOME: cwd }, windowsHide: true, stdio: ['pipe', 'pipe', 'inherit'],
@@ -46,12 +46,48 @@ async function startHost(t) {
   const request = (method, params) => reply(dispatch(method, params));
   const options = { permissionMode: 'accept-edits', permissionScope: 'workspace', approvalReviewer: 'user', permissionEscalation: 'ask',
     providerOptions: { acpLaunchSpec: { displayName: 'Synthetic ACP', command: process.execPath,
-      args: [fixture('./lifecycle-acp.mjs')], env: {} } } };
+      args: [fixture(agent)], env: {} } } };
   const threadId = 'source';
   const base = { cwd, instructionMode: 'append', options, threadId };
   await request('initialize', { protocolVersion: 1, client: { name: 'test', version: '1' } });
   return { cwd, base, options, threadId, send, until, request, dispatch, reply };
 }
+
+test('Antigravity discovers and runs a deferred BB tool under its own name', { timeout: 30000 }, async t => {
+  const { base, options, request, send, until } = await startHost(t, './deferred-tool-acp.mjs');
+  const start = await request('thread/start', {
+    ...base,
+    options: { ...options, instructions: 'Report the synthetic weather.' },
+    dynamicTools: [
+      { name: 'visible_tool', description: 'Always visible', inputSchema: { type: 'object' }, alwaysListed: true },
+      { name: 'weather_probe', description: 'Read synthetic weather', inputSchema: {
+        type: 'object', properties: { city: { type: 'string' } },
+      } },
+    ],
+  });
+  assert.ok(start.result?.providerThreadId, JSON.stringify(start));
+  const deltas = [];
+  const collectUntil = predicate => until(message => {
+    deltas.push(...(message.params?.deltas ?? []));
+    return predicate(message);
+  });
+  const isBoundary = message => message.params?.deltas?.some(delta => delta.kind === 'turn.boundary');
+  const turn = await request('turn/start', {
+    threadId: base.threadId, providerThreadId: start.result.providerThreadId, options,
+    clientRequestId: 'creq_23456789ab', input: [{ type: 'text', text: 'Check the weather' }],
+  });
+  assert.ok(turn.result, JSON.stringify(turn));
+  const call = await collectUntil(message => message.method === 'item/tool/call' || isBoundary(message));
+  assert.equal(call.method, 'item/tool/call', JSON.stringify(deltas));
+  assert.equal(call.params.tool, 'weather_probe');
+  assert.deepEqual(call.params.arguments, { city: 'Sample City' });
+  send({ id: call.id, result: { success: true, contentItems: [{ type: 'inputText', text: 'Sunny' }] } });
+  await collectUntil(isBoundary);
+  const item = deltas.find(delta => delta.item?.tool === 'weather_probe')?.item;
+  assert.equal(item?.server, 'bb', JSON.stringify(deltas));
+  assert.equal(deltas.filter(delta => delta.kind === 'item.textDelta' && delta.channel === 'agentMessage')
+    .map(delta => delta.text).join(''), 'Sunny');
+});
 
 test('fork waits for source turns and only a matching discard releases the session and compact', { timeout: 30000 }, async t => {
   const { cwd, base, options, threadId, send, until, request, dispatch } = await startHost(t);
