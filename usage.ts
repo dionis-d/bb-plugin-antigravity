@@ -105,7 +105,10 @@ export function formatBucketWindowLabel(groupName: string | null, bucket: AgyBuc
   return `${shortGroup} ${suffix}`;
 }
 
-export function normalizeAntigravityUsageOutput(stdout: string): ProviderUsageResult {
+export function normalizeAntigravityUsageOutput(
+  stdout: string,
+  { omittedFractionIsZero = true } = {},
+): ProviderUsageResult {
   const trimmed = stdout.trim();
   let raw: unknown;
   try {
@@ -149,7 +152,7 @@ export function normalizeAntigravityUsageOutput(stdout: string): ProviderUsageRe
 
   const appendBucket = (groupName: string | null, bucket: AgyBucket) => {
     if (bucket.disabled === true) return;
-    if (bucket.remaining_fraction === undefined && bucket.remaining_amount !== undefined) return;
+    if (bucket.remaining_fraction === undefined && (!omittedFractionIsZero || bucket.remaining_amount !== undefined)) return;
     const remainingFraction = bucket.remaining_fraction ?? 0;
     windows.push({
       label: formatBucketWindowLabel(groupName, bucket),
@@ -188,6 +191,7 @@ function isUnauthenticatedFailure(text: string): boolean {
   const lower = text.toLowerCase();
   return (
     lower.includes("not signed in") ||
+    lower.includes("please sign in to view account usage") ||
     lower.includes("authentication required") ||
     lower.includes("login") && lower.includes("required") ||
     lower.includes("unauthenticated")
@@ -208,7 +212,7 @@ function isLocationEligibilityFailure(text: string): boolean {
   return /eligibility check failed:[^\n]*not (?:currently )?available in your location/i.test(text);
 }
 
-const locationUsageMessage = "Antigravity CLI cannot report usage for this account in its current location.";
+const locationUsageMessage = "Antigravity CLI cannot report usage for this account in its current location. See the supported locations in the Google Antigravity FAQ.";
 
 export async function readAntigravityProviderUsage(options?: {
   command?: string;
@@ -228,18 +232,18 @@ export async function readAntigravityProviderUsage(options?: {
     if (!resolvedCommand) {
       return { supported: true, usage: { status: "not_installed" } };
     }
-    const { stdout, stderr } = await execFile(
-      resolvedCommand,
-      ["-p", "/usage", "--output-format", "json"],
-      {
-        cwd,
-        env,
-        timeout: USAGE_TIMEOUT_MS,
-        maxBuffer: 1024 * 1024,
-      },
-    );
+    const execOptions = { cwd, env, timeout: USAGE_TIMEOUT_MS, maxBuffer: 1024 * 1024 };
+    let omittedFractionIsZero = false;
+    const { stdout, stderr } = await execFile(resolvedCommand, ["usage", "--json"], execOptions).catch(error => {
+      if (
+        typeof error?.stderr !== "string" ||
+        !error.stderr.includes('Error: unexpected argument "usage".')
+      ) throw error;
+      omittedFractionIsZero = true;
+      return execFile(resolvedCommand, ["-p", "/usage", "--output-format", "json"], execOptions);
+    });
     const combined = `${stdout}\n${stderr}`;
-    const normalized = normalizeAntigravityUsageOutput(stdout);
+    const normalized = normalizeAntigravityUsageOutput(stdout, { omittedFractionIsZero });
     const usage = normalized.usage as { status: string };
     if (usage.status === "error" && isUnauthenticatedFailure(combined)) {
       return { supported: true, usage: { status: "unauthenticated" } };

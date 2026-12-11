@@ -58,7 +58,7 @@ Work mode and permissions are separate controls:
 
 ## Usage and quota limits
 
-The plugin runs `agy -p /usage --output-format json` on the agent host to get quota limits by model group. Quota window labels include `Gemini 7d`, `Gemini 5h`, `Claude/GPT 7d`, `Claude/GPT 5h`, and `Argon 7d`.
+The plugin runs `agy usage --json` on the agent host to get quota limits by model group. If the CLI does not support the `usage` command, the plugin runs `agy -p /usage --output-format json`. Quota window labels include `Gemini 7d`, `Gemini 5h`, `Claude/GPT 7d`, `Claude/GPT 5h`, and `Argon 7d`.
 
 BB discovers usage through the `provider-usage.v1` RPC source. In `plugin` or `both` mode, the source reads usage through `provider/usage`. In `builtin` mode, the source uses the `readUsage` host RPC.
 

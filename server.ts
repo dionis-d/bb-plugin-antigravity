@@ -22,11 +22,11 @@ export default async function antigravity(bb: BbPluginApi) {
       type: "select",
       label: "Antigravity provider",
       description:
-        "Choose which Antigravity provider appears in BB. If you select Antigravity CLI only, the plugin disables BB's built-in Antigravity provider. If you select BB's built-in Antigravity provider only, the plugin adds usage only. If you hide Antigravity CLI, active Antigravity CLI turns continue.",
+        "Choose which Antigravity provider appears in BB. If you select Antigravity CLI only, the plugin disables BB's built-in Antigravity provider. If you select the built-in provider only, it reports usage when it has usage support. On other hosts, the plugin can report usage. If you hide Antigravity CLI, active Antigravity CLI turns continue.",
       options: ["plugin", "builtin", "both"],
       experimental_optionLabels: {
         plugin: "Antigravity CLI (this plugin only)",
-        builtin: "BB's built-in Antigravity provider (plugin adds usage only)",
+        builtin: "BB's built-in Antigravity provider",
         both: "Show both providers",
       },
       default: "plugin",
@@ -34,7 +34,7 @@ export default async function antigravity(bb: BbPluginApi) {
     usageEnabled: {
       type: "boolean",
       label: "Enable usage reporting",
-      description: "Show Antigravity quota limits and reset times in BB. If you select BB's built-in Antigravity provider only, the plugin adds usage if that provider does not report usage.",
+      description: "Let the plugin report Antigravity quota limits and reset times. If the built-in provider has usage support on a host, BB controls its usage report.",
       default: true,
     },
     autoApprove: {

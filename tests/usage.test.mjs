@@ -195,6 +195,86 @@ test('skips disabled buckets and treats omitted remaining_fraction on active buc
   ]);
 });
 
+test('collects model quota and reset times with the structured usage command', async () => {
+  const result = await readAntigravityProviderUsage({
+    resolveCommand: () => '/usr/bin/agy',
+    execFile: async (_, args) => ({
+      stdout: args.join(' ') === 'usage --json' ? SAMPLE_USAGE_JSON : '',
+      stderr: '',
+    }),
+  });
+  assert.equal(result.usage.status, 'ok');
+  assert.deepEqual(
+    result.usage.windows.map(({ label, usedPercent, resetsAt }) => [label, usedPercent, resetsAt]),
+    [
+      ['Gemini 7d', 4, '2026-11-11T18:50:51.000Z'],
+      ['Gemini 5h', 10, '2026-11-05T15:30:15.000Z'],
+      ['Claude/GPT 7d', 83, '2026-11-11T22:11:24.000Z'],
+      ['Claude/GPT 5h', 50, '2026-11-05T16:20:13.000Z'],
+      ['Argon 7d', 35, '2026-11-11T20:39:54.000Z'],
+    ],
+  );
+});
+
+test('shows exhausted structured quota and omits windows with missing fractions', async () => {
+  const result = await readAntigravityProviderUsage({
+    resolveCommand: () => '/usr/bin/agy',
+    execFile: async () => ({
+      stdout: JSON.stringify({
+        status: 'SUCCESS',
+        command: {
+          name: 'usage',
+          data: {
+            groups: [{
+              name: 'Gemini Models',
+              buckets: [
+                { name: 'Weekly Limit', remaining_fraction: 0 },
+                { name: 'Five Hour Limit' },
+                { name: 'Daily Limit', remaining_amount: 10 },
+              ],
+            }],
+          },
+        },
+      }),
+      stderr: '',
+    }),
+  });
+  assert.equal(result.usage.status, 'ok');
+  assert.deepEqual(result.usage.windows.map(({ label, usedPercent }) => [label, usedPercent]), [
+    ['Gemini 7d', 100],
+  ]);
+});
+
+test('collects quota with the slash command when an older CLI rejects usage', async () => {
+  const result = await readAntigravityProviderUsage({
+    resolveCommand: () => '/usr/bin/agy',
+    execFile: async (_, args) => {
+      if (args.join(' ') === 'usage --json') {
+        throw Object.assign(new Error('exit 2'), { stderr: 'Error: unexpected argument "usage".\n' });
+      }
+      return {
+        stdout: args.join(' ') === '-p /usage --output-format json' ? SAMPLE_USAGE_JSON : '',
+        stderr: '',
+      };
+    },
+  });
+  assert.equal(result.usage.status, 'ok');
+  assert.equal(result.usage.windows[0].label, 'Gemini 7d');
+});
+
+test('reports sign-in required when the structured usage command fails', async () => {
+  const result = await readAntigravityProviderUsage({
+    resolveCommand: () => '/usr/bin/agy',
+    execFile: async (_, args) => {
+      if (args.join(' ') !== 'usage --json') return { stdout: SAMPLE_USAGE_JSON, stderr: '' };
+      throw Object.assign(new Error('exit 1'), {
+        stderr: 'Error: Please sign in to view account usage. Launch the CLI without arguments to sign in.',
+      });
+    },
+  });
+  assert.deepEqual(result, { supported: true, usage: { status: 'unauthenticated' } });
+});
+
 test('handles missing executable, unauthenticated, expired, and malformed usage responses', async () => {
   const notInstalled = await readAntigravityProviderUsage({
     resolveCommand: () => null,
@@ -233,7 +313,7 @@ test('reports location eligibility failures without including CLI diagnostics', 
       },
     });
     assert.equal(result.usage.status, 'error');
-    assert.equal(result.usage.message, 'Antigravity CLI cannot report usage for this account in its current location.');
+    assert.equal(result.usage.message, 'Antigravity CLI cannot report usage for this account in its current location. See the supported locations in the Google Antigravity FAQ.');
   }
 });
 
@@ -459,6 +539,35 @@ test('usage-only inventory preserves confirmed entries during lookup failures an
   assert.deepEqual((await list()).resources, []);
   assert.equal((await get()).observedAt, null);
   assert.equal(call.mock.callCount(), 1);
+});
+
+test('usage-only mode supplies and refreshes quota only on hosts without native usage', async t => {
+  const current = { id: 'host_current', name: 'Current BB', status: 'connected' };
+  const older = { id: 'host_older', name: 'Older BB', status: 'connected' };
+  const hosts = [current, older];
+  let handlers;
+  const call = t.mock.fn(async () => normalizeAntigravityUsageOutput(SAMPLE_USAGE_JSON));
+  registerAntigravityUsageSource({
+    rpc: { register(_, registered) { handlers = registered; } },
+    hosts: { experimental_client: () => ({ call }) },
+    sdk: {
+      hosts: { list: async () => hosts, get: async ({ hostId }) => hosts.find(host => host.id === hostId) },
+      providers: { list: async ({ hostId }) => [{
+        id: 'acp-antigravity',
+        displayName: 'Antigravity',
+        maintenance: hostId === current.id ? { usage: true } : undefined,
+      }] },
+    },
+  }, { providerEnabled: false });
+
+  const { resources } = await handlers['provider-usage.v1.listResources']({});
+  assert.deepEqual(resources.map(({ providerId, scope }) => [providerId, scope.hostId]), [
+    ['acp-antigravity', older.id],
+  ]);
+  const get = resourceId => handlers['provider-usage.v1.getResource']({ resourceId, refresh: true });
+  await assert.rejects(get(JSON.stringify([current.id, 'antigravity-cli'])), /Usage resource no longer exists/);
+  assert.equal((await get(resources[0].id)).usage.status, 'ok');
+  assert.deepEqual(call.mock.calls.map(({ arguments: args }) => args), [['readUsage', {}, { hostId: older.id }]]);
 });
 
 test('direct usage-only reads evict the resource without calling host RPC when built-in usage starts', async t => {
