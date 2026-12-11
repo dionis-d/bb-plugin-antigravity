@@ -52,7 +52,10 @@ createInterface({ input: process.stdin }).on('line', line => {
   }
   if (m.method === 'session/prompt') {
     promptSession = m.params.sessionId;
-    if (promptSession === 'fake-session' && !promptId) assert.equal(JSON.stringify(m.params.prompt).includes(instructions), freshSource && !nativePrompt);
+    if (promptSession === 'fake-session') {
+      const instructionCount = JSON.stringify(m.params.prompt).split(instructions).length - 1;
+      assert.equal(instructionCount, freshSource && !nativePrompt && !promptId ? 1 : 0);
+    }
     promptId = m.id;
     const promptText = Array.isArray(m.params?.prompt) ? m.params.prompt.map(p => p.text || '').join('\n') : '';
     if (promptText.includes('resumed-child')) {
