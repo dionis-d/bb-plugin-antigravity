@@ -13,7 +13,7 @@ const compact = { type: 'text', text: '/compact', mentions: [{ start: 0, end: 8,
   kind: 'command', trigger: '/', name: 'compact', source: 'command', origin: 'builtin', label: 'compact', argumentHint: null,
 } }] };
 
-async function startHost(t) {
+async function startHost(t, agent = './lifecycle-acp.mjs', env = {}) {
   const cwd = await mkdtemp(join(tmpdir(), 'bb-lifecycle-'));
   const host = spawn(process.execPath, ['--experimental-strip-types', fixture('./health-bridge-fixture.mjs'), '--interactive'], {
     env: { ...process.env, USERPROFILE: cwd, HOME: cwd }, windowsHide: true, stdio: ['pipe', 'pipe', 'inherit'],
@@ -46,11 +46,74 @@ async function startHost(t) {
   const request = (method, params) => reply(dispatch(method, params));
   const options = { permissionMode: 'accept-edits', permissionScope: 'workspace', approvalReviewer: 'user', permissionEscalation: 'ask',
     providerOptions: { acpLaunchSpec: { displayName: 'Synthetic ACP', command: process.execPath,
-      args: [fixture('./lifecycle-acp.mjs')], env: {} } } };
+      args: [fixture(agent)], env } } };
   const threadId = 'source';
   const base = { cwd, instructionMode: 'append', options, threadId };
   await request('initialize', { protocolVersion: 1, client: { name: 'test', version: '1' } });
   return { cwd, base, options, threadId, send, until, request, dispatch, reply };
+}
+
+async function checkDeferredTool(t, mcpWrapper) {
+  const { base, options, request, send, until } = await startHost(t, './deferred-tool-acp.mjs', { FAKE_AGY_MCP_WRAPPER: mcpWrapper });
+  const start = await request('thread/start', {
+    ...base,
+    options: { ...options, instructions: 'Report the synthetic weather.' },
+    dynamicTools: [
+      { name: 'visible_tool', description: 'Always visible', inputSchema: { type: 'object' }, alwaysListed: true },
+      { name: 'weather_probe', description: 'Read synthetic weather', inputSchema: {
+        type: 'object', properties: { city: { type: 'string' } },
+      } },
+    ],
+  });
+  assert.ok(start.result?.providerThreadId, JSON.stringify(start));
+  const deltas = [];
+  const collectUntil = predicate => until(message => {
+    deltas.push(...(message.params?.deltas ?? []));
+    return predicate(message);
+  });
+  const isBoundary = message => message.params?.deltas?.some(delta => delta.kind === 'turn.boundary');
+  const turn = await request('turn/start', {
+    threadId: base.threadId, providerThreadId: start.result.providerThreadId, options,
+    clientRequestId: 'creq_23456789ab', input: [{ type: 'text', text: 'Check the weather' }],
+  });
+  assert.ok(turn.result, JSON.stringify(turn));
+  const call = await collectUntil(message => message.method === 'item/tool/call' || isBoundary(message));
+  assert.equal(call.method, 'item/tool/call', JSON.stringify(deltas));
+  assert.equal(call.params.tool, 'weather_probe');
+  const expectedArgs = mcpWrapper === 'omitted' ? {} : { city: 'Sample City' };
+  const oversized = mcpWrapper === 'generic' || mcpWrapper === 'object';
+  if (oversized) {
+    expectedArgs.details = ['Preview data:image/png;base64,c3ludGhldGlj', 'x'.repeat(70 * 1024)];
+  }
+  assert.deepEqual(call.params.arguments, expectedArgs);
+  send({ id: call.id, result: { success: true, contentItems: [{ type: 'inputText', text: 'Sunny' }] } });
+  await collectUntil(isBoundary);
+  const item = deltas.find(delta => delta.kind === 'item.close' && delta.item?.tool === 'weather_probe')?.item;
+  assert.equal(item?.server, 'bb', JSON.stringify(deltas));
+  if (oversized) {
+    for (const { item: displayed } of deltas.filter(delta => delta.item?.tool === 'weather_probe')) {
+      assert.equal(displayed.server, 'bb');
+      assert.equal(JSON.stringify(displayed.args).includes('data:image/'), false, 'timeline excludes inline image data');
+      assert.match(displayed.args.truncated.slice(0, 200), /Sample City.*Preview \[image\]/s);
+      const [preview, marker] = displayed.args.truncated.split('\n…[');
+      assert.equal(preview.length, 64 * 1024, 'timeline preview fits the SDK display limit');
+      assert.match(marker, /^[\d,]+ more characters truncated\]$/);
+    }
+  } else {
+    assert.deepEqual(item.args, expectedArgs);
+  }
+  assert.equal(deltas.filter(delta => delta.kind === 'item.textDelta' && delta.channel === 'agentMessage')
+    .map(delta => delta.text).join(''), 'Sunny');
+}
+
+for (const [label, mcpWrapper] of [
+  ['generic ACP', 'generic'],
+  ['Antigravity MCP', 'object'],
+  ['Antigravity MCP with encoded arguments', 'encoded'],
+  ['Antigravity MCP without arguments', 'omitted'],
+]) {
+  test(`Antigravity discovers and displays a deferred BB tool from ${label} updates`, { timeout: 30000 },
+    t => checkDeferredTool(t, mcpWrapper));
 }
 
 test('fork waits for source turns and only a matching discard releases the session and compact', { timeout: 30000 }, async t => {
