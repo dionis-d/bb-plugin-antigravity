@@ -81,12 +81,27 @@ async function checkDeferredTool(t, mcpWrapper) {
   assert.equal(call.method, 'item/tool/call', JSON.stringify(deltas));
   assert.equal(call.params.tool, 'weather_probe');
   const expectedArgs = mcpWrapper === 'omitted' ? {} : { city: 'Sample City' };
+  const oversized = mcpWrapper === 'generic' || mcpWrapper === 'object';
+  if (oversized) {
+    expectedArgs.details = ['Preview data:image/png;base64,c3ludGhldGlj', 'x'.repeat(70 * 1024)];
+  }
   assert.deepEqual(call.params.arguments, expectedArgs);
   send({ id: call.id, result: { success: true, contentItems: [{ type: 'inputText', text: 'Sunny' }] } });
   await collectUntil(isBoundary);
   const item = deltas.find(delta => delta.kind === 'item.close' && delta.item?.tool === 'weather_probe')?.item;
   assert.equal(item?.server, 'bb', JSON.stringify(deltas));
-  assert.deepEqual(item?.args, expectedArgs);
+  if (oversized) {
+    for (const { item: displayed } of deltas.filter(delta => delta.item?.tool === 'weather_probe')) {
+      assert.equal(displayed.server, 'bb');
+      assert.equal(JSON.stringify(displayed.args).includes('data:image/'), false, 'timeline excludes inline image data');
+      assert.match(displayed.args.truncated.slice(0, 200), /Sample City.*Preview \[image\]/s);
+      const [preview, marker] = displayed.args.truncated.split('\n…[');
+      assert.equal(preview.length, 64 * 1024, 'timeline preview fits the SDK display limit');
+      assert.match(marker, /^[\d,]+ more characters truncated\]$/);
+    }
+  } else {
+    assert.deepEqual(item.args, expectedArgs);
+  }
   assert.equal(deltas.filter(delta => delta.kind === 'item.textDelta' && delta.channel === 'agentMessage')
     .map(delta => delta.text).join(''), 'Sunny');
 }

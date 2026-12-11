@@ -1022,6 +1022,22 @@ const deferredBbToolInput = z.object({
   }),
 });
 
+// Match the ACP bridge's display budget and image placeholder. The bridge
+// receives invocation arguments separately through MCP.
+const inlineImageDataUrl = /data:image\/[a-z0-9.+-]+(?:;[^,]*)?;base64,[a-z0-9+/_=-]+/giu;
+const toolArgsDisplayLimit = 64 * 1024;
+
+function displayToolArgs(args: z.infer<typeof bbToolArguments>) {
+  const scrubbed = JSON.stringify(args, (_key, value: unknown) =>
+    typeof value === "string" ? value.replace(inlineImageDataUrl, "[image]") : value,
+  );
+  if (scrubbed.length <= toolArgsDisplayLimit) return JSON.parse(scrubbed);
+
+  const head = scrubbed.slice(0, toolArgsDisplayLimit).replace(/[\uD800-\uDBFF]$/u, "");
+  const dropped = (scrubbed.length - head.length).toLocaleString("en-US");
+  return { truncated: `${head}\n…[${dropped} more characters truncated]` };
+}
+
 export const antigravityAcpDialect: AcpDialect = {
   id: ANTIGRAVITY_ACP_DIALECT_ID,
   deferBridgeTools: true,
@@ -1037,7 +1053,7 @@ export const antigravityAcpDialect: AcpDialect = {
     if (call.success) {
       const { name, arguments: args } = call.data.Arguments;
       return {
-        item: { type: "tool", tool: name, server: "bb", args },
+        item: { type: "tool", tool: name, server: "bb", args: displayToolArgs(args) },
         presentation: experimental_toolPresentation(name),
       };
     }

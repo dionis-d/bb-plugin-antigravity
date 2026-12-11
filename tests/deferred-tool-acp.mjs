@@ -32,9 +32,12 @@ async function checkWeather() {
     const found = await request('tools/call', { name: 'bb_search_tools', arguments: { query: 'weather' } });
     assert.equal(JSON.parse(found.content[0].text).tools[0].name, 'weather_probe');
     const wrapper = process.env.FAKE_AGY_MCP_WRAPPER;
-    const city = { city: 'Sample City' };
+    const toolArgs = { city: 'Sample City' };
+    if (wrapper === 'generic' || wrapper === 'object') {
+      toolArgs.details = ['Preview data:image/png;base64,c3ludGhldGlj', 'x'.repeat(70 * 1024)];
+    }
     const args = { name: 'weather_probe', ...wrapper === 'omitted' ? {} : {
-      arguments: wrapper === 'encoded' ? JSON.stringify(city) : city,
+      arguments: wrapper === 'encoded' ? JSON.stringify(toolArgs) : toolArgs,
     } };
     const update = wrapper !== 'generic'
       ? { toolCallId: 'weather', title: 'MCP Tool bb_call_tool', kind: 'execute',
