@@ -73,7 +73,7 @@
   },
   "devDependencies": {
     "typescript": "^7.0.2",
-    "@types/node": "^22.20.7"
+    "@types/node": "^22.20.8"
   },
   "repository": {
     "type": "git",
