@@ -175,7 +175,9 @@ The plugin stores these boolean preferences. BB and the CLI can retain their nor
 
 A latest-turn fork starts a separate thread with the conversation through the last completed turn. For example, after the agent proposes two designs, fork the thread. Explore one design in the original thread and the other in the fork. Each thread keeps its own later messages.
 
-To fork a live thread, the CLI must support restoring the original session. After the fork, the original thread uses a new SDK connection. It can ask for permission again even if you previously chose **Allow for session**. The fork has its own session permissions.
+To start a **Side Chat**, wait for the current turn to finish. BB normally keeps the original thread connected. The side chat has its own session permissions.
+
+If the settings differ or the original session can have saved permissions, the plugin uses a separate connection for the fork. The CLI must then restore the original session. You can get a new permission request even if you previously selected **Allow for session**.
 
 The fork itself does not copy or restore workspace files. If both threads edit the same checkout, each sees the other's file changes. Use separate Git worktrees if the two designs need independent edits.
 

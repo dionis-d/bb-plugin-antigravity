@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { existsSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 
@@ -19,6 +19,9 @@ function permission(id, sessionId) {
 }
 for await (const line of createInterface({ input: process.stdin })) {
   const { id, method, params, result } = JSON.parse(line);
+  if (process.env.TRACE_HANDOFF && method?.startsWith('session/')) {
+    appendFileSync(join(process.cwd(), 'handoff.jsonl'), JSON.stringify({ method, pid: process.pid, sessionId: params.sessionId }) + '\n');
+  }
   if (method === 'initialize') {
     send({ id, result: { protocolVersion: 1, agentCapabilities: { loadSession: process.env.NO_RESTORE !== 'true', sessionCapabilities: { fork: {}, close: {} } } } });
   } else if (control && method === 'session/load' && existsSync(join(control, 'fail-load'))) {
@@ -33,6 +36,8 @@ for await (const line of createInterface({ input: process.stdin })) {
       clearInterval(timer);
       send({ id: forkRequest, result: { sessionId: randomUUID() } });
     }, 10);
+  } else if (process.env.TRACE_HANDOFF && method === 'session/fork') {
+    send({ id, result: { sessionId: randomUUID() } });
   } else if (method === 'session/new' || method === 'session/fork') {
     currentSession = randomUUID();
     send({ id, result: { sessionId: currentSession } });
