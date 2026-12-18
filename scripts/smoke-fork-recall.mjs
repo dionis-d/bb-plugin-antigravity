@@ -145,6 +145,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   await checkRecall({
     launchSpec: root => ({ displayName: 'Antigravity CLI', command, env: {},
       args: ['acp', '--disable-telemetry', '--sandbox', '--include-default-customizations=false', '--log-file', join(root, 'acp.log')] }),
-    clean: (id, cwd) => execFileSync(command, ['conversations', 'clean', '--yes', id], { cwd, stdio: 'ignore', windowsHide: true, timeout: 15000 }),
+    clean: (id, cwd) => execFileSync(command, ['conversations', 'clean', '--yes', id], { cwd, stdio: 'ignore', windowsHide: true, timeout: 60000 }),
   });
 }

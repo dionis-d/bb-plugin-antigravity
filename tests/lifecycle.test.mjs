@@ -155,6 +155,24 @@ test('fork waits for source turns and only a matching discard releases the sessi
   assert.ok((await discard(providerThreadId)).result.ok);
 });
 
+test('Side Chat uses BB live handoff and keeps the source connected', { timeout: 30000 }, async t => {
+  const { cwd, base, request } = await startHost(t, './lifecycle-acp.mjs', { TRACE_HANDOFF: '1' });
+  const options = id => ({ ...base.options, envVars: { BB_THREAD_ID: id, BB_THREAD_STORAGE: join(cwd, id) } });
+  const source = (await request('thread/start', { ...base, options: options('source') })).result.providerThreadId;
+  const reply = await request('thread/fork', { ...base, threadId: 'side', options: options('side'), sourceProviderThreadId: source });
+  assert.ok(reply.result, JSON.stringify(reply));
+  const child = reply.result.providerThreadId;
+  assert.notEqual(child, source);
+  const trace = (await readFile(join(cwd, 'handoff.jsonl'), 'utf8')).trim().split('\n').map(line => JSON.parse(line));
+  const start = trace.find(entry => entry.method === 'session/new');
+  const fork = trace.find(entry => entry.method === 'session/fork');
+  assert.equal(fork.pid, start.pid);
+  assert.equal(fork.sessionId, source);
+  assert.ok(trace.some(entry => entry.method === 'session/close' && entry.sessionId === child && entry.pid === start.pid));
+  assert.ok(trace.some(entry => entry.method === 'session/load' && entry.sessionId === child && entry.pid !== start.pid));
+  assert.ok(!trace.some(entry => entry.method === 'session/load' && entry.sessionId === source));
+});
+
 for (const scenario of ['same settings', 'different settings', 'cancel', 'restore fallback', 'unrestorable']) {
   test(`live fork reserves its source and isolates setup permissions: ${scenario}`, { timeout: 30000 }, async t => {
     const { base, cwd, options, request, dispatch, reply, until, send } = await startHost(t);

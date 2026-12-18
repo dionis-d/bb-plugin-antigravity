@@ -105,6 +105,21 @@ export function formatBucketWindowLabel(groupName: string | null, bucket: AgyBuc
   return `${shortGroup} ${suffix}`;
 }
 
+// Preserve BB's model, window kind, precision and reset time. Only shorten
+// the labels that the Antigravity CLI supplies in its standard quota groups.
+export function presentAntigravityUsage(result: ProviderUsageResult): ProviderUsageResult {
+  if (!result.supported || result.usage.status !== "ok") return result;
+  const windows = result.usage.windows.map(window => {
+    const separator = window.label.indexOf(": ");
+    if (separator < 0) return window;
+    const group = window.label.slice(0, separator);
+    const name = window.label.slice(separator + 2);
+    const period = window.kind === "five-hour" ? "5h" : window.kind === "weekly" ? "weekly" : undefined;
+    return { ...window, label: formatBucketWindowLabel(group, { name, window: period }) };
+  });
+  return { ...result, usage: { ...result.usage, windows } };
+}
+
 export function normalizeAntigravityUsageOutput(
   stdout: string,
   { omittedFractionIsZero = true } = {},
@@ -218,6 +233,7 @@ export async function readAntigravityProviderUsage(options?: {
   command?: string;
   cwd?: string;
   env?: NodeJS.ProcessEnv;
+  legacyOnly?: boolean;
   execFile?: typeof experimental_execHostFile;
   resolveCommand?: (command: string, opts?: { cwd?: string; env?: NodeJS.ProcessEnv }) => string | null;
 }): Promise<ProviderUsageResult> {
@@ -233,15 +249,14 @@ export async function readAntigravityProviderUsage(options?: {
       return { supported: true, usage: { status: "not_installed" } };
     }
     const execOptions = { cwd, env, timeout: USAGE_TIMEOUT_MS, maxBuffer: 1024 * 1024 };
-    let omittedFractionIsZero = false;
-    const { stdout, stderr } = await execFile(resolvedCommand, ["usage", "--json"], execOptions).catch(error => {
-      if (
-        typeof error?.stderr !== "string" ||
-        !error.stderr.includes('Error: unexpected argument "usage".')
-      ) throw error;
-      omittedFractionIsZero = true;
-      return execFile(resolvedCommand, ["-p", "/usage", "--output-format", "json"], execOptions);
-    });
+    let omittedFractionIsZero = options?.legacyOnly === true;
+    const readLegacy = () => execFile(resolvedCommand, ["-p", "/usage", "--output-format", "json"], execOptions);
+    const { stdout, stderr } = omittedFractionIsZero ? await readLegacy() :
+      await execFile(resolvedCommand, ["usage", "--json"], execOptions).catch(error => {
+        if (typeof error?.stderr !== "string" || !error.stderr.includes('Error: unexpected argument "usage".')) throw error;
+        omittedFractionIsZero = true;
+        return readLegacy();
+      });
     const combined = `${stdout}\n${stderr}`;
     const normalized = normalizeAntigravityUsageOutput(stdout, { omittedFractionIsZero });
     const usage = normalized.usage as { status: string };

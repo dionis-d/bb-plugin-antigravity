@@ -12,6 +12,20 @@ In an earlier Alpine test, a simulated `agy` also passed CLI discovery, version 
 
 A signed-in Linux test of the plugin from this repository is still pending. For that test, record the OS, Node.js, BB, and `agy` versions. Check live turns, session resume, and tool approvals.
 
+## How the plugin extends BB
+
+The [bridge adapter](../acp-bridge.ts) uses the ACP bridge in the BB plugin SDK. The plugin keeps its provider ID, `antigravity-cli`, so existing threads can use it.
+
+| Request | What BB does | What the plugin adds |
+| --- | --- | --- |
+| Models and health | BB uses its built-in Antigravity dialect. | The plugin finds the CLI on the host, checks its version and shows the Build and Plan labels. |
+| Quota | BB reads the quota groups and calculates usage. | The plugin shortens the labels. If BB cannot read the data, the plugin can read older formats. |
+| Sessions | BB starts the CLI, streams replies and restores sessions. | The plugin registers a dialect for tool descriptions and background tasks. It also checks the permission settings. |
+| Side Chat | BB forks the session at the last completed turn. | If the settings differ or the source can have saved permissions, the plugin isolates the fork. |
+| Compaction | BB sends `/compact`. | The plugin checks the transcript for a new checkpoint. |
+
+The SDK lets a plugin select a built-in dialect by name. It does not export the Antigravity dialect object or the Antigravity skill resolver. The session dialect therefore keeps support for native system instructions and deferred BB tools. The plugin also checks which CLI plugins have enabled skills.
+
 ## Features
 
 **Latest-turn forks.** BB can show **Fork into new thread** on a host with an older CLI. When you fork, the ACP bridge starts the CLI on that host and checks its initialize response. If the CLI omits `session/fork`, the fork fails. After a CLI upgrade or downgrade, the next fork uses the new response. [ACP handshake and fork check](https://github.com/get-bb/bb/blob/54a959fe183daecb4c3c6726efdf62c78bcbb31a/packages/provider-bridge-acp/src/bridge/bridge.ts#L2744-L2765)

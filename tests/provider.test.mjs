@@ -57,7 +57,7 @@ test('registers provider capabilities and scopes the CLI permission flag to Full
   assert.deepEqual(provider.capabilities.reasoningLevels, ['low', 'medium', 'high', 'xhigh', 'max']);
   assert.deepEqual(provider.maintenance, { health: true, usage: true, installation: false });
   assert.equal(ANTIGRAVITY_ACP_DIALECT_ID, 'antigravity-cli');
-  assert.equal(provider.experimental_bridgeOptions.acpDialect, 'antigravity-cli');
+  assert.equal(provider.experimental_bridgeOptions.acpDialect, 'antigravity');
 });
 
 test('host entry forwards the RPC temp directory without starting the provider bridge', () => {
@@ -70,7 +70,7 @@ test('host entry forwards the RPC temp directory without starting the provider b
     const result = { supported: true, usage: { status: 'not_installed' } };
     const readUsage = mock.fn(async () => result);
     mock.module('./usage.ts', {
-      namedExports: { antigravityUsageHostContract, readAntigravityProviderUsage: readUsage },
+      namedExports: { antigravityUsageHostContract, readAntigravityProviderUsage: readUsage, presentAntigravityUsage: mock.fn() },
     });
     const write = process.stdout.write;
     const { default: entry, experimental_providerBridge } = await import('./host.ts');
@@ -122,7 +122,7 @@ test('sandbox is opt-in and only changes fixed CLI arguments', async () => {
     assert.deepEqual(spec.args, ['acp', '--disable-telemetry', ...(sandbox === true ? ['--sandbox'] : [])]);
     assert.equal(spec.command, 'agy');
     assert.deepEqual(spec.env, {});
-    assert.equal(options.acpDialect, 'antigravity-cli');
+    assert.equal(options.acpDialect, 'antigravity');
   }
   for (const autoApprove of [undefined, false, true, 'true']) {
     assert.equal(provider.deriveProviderOptions({ settings: { autoApprove } }).autoApprove, autoApprove === true);
