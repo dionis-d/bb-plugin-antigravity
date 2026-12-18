@@ -24,7 +24,7 @@ The preview shows example settings. Available models and reasoning levels can de
 
 ## Comparison with BB's built-in Antigravity provider
 
-Both providers use the same installed Antigravity CLI and sign-in. A check (✅) means the provider includes the feature. A cross (❌) means it does not include it on its own.
+Both providers use the same installed Antigravity CLI and sign-in. This plugin extends [BB's ACP bridge](docs/FEATURES.md#how-the-plugin-extends-bb). The table compares BB 0.51.0 with this checkout. Later versions of BB also support quota reporting and latest-turn forks. A check (✅) means the provider includes the feature. A cross (❌) means it does not include it on its own.
 
 | Capability | Antigravity (built into BB 0.51.0) | Antigravity CLI (this checkout) |
 | --- | :---: | :---: |

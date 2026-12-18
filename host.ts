@@ -6,7 +6,7 @@ import { resolvePluginSkills } from "./native-roots.ts";
 import {
   BRIDGE_JSON_RPC_ERRORS,
   createBridgeIo,
-  createBridgeLineHandler,
+  providerUsageResultSchema,
   threadStartParamsSchema,
   threadResumeParamsSchema,
   threadForkParamsSchema,
@@ -16,14 +16,13 @@ import {
   turnStartParamsSchema,
   turnSteerParamsSchema,
 } from "@get-bb/plugin-sdk/provider-bridge";
-import type { ProviderHealthResult, ProviderInstallationStatus } from "@get-bb/plugin-sdk/provider-bridge";
+import { withAntigravityExtensions } from "./acp-bridge.ts";
 import { createBackgroundTaskTracker, defaultBackgroundTaskStatePath } from "./background-tasks.ts";
-import { ANTIGRAVITY_ACP_DIALECT_ID, applyThreadCommandDescriptions, onToolUpdate, registerAntigravityAcpDialect } from "./dialect.ts";
+import { applyThreadCommandDescriptions, onToolUpdate, registerAntigravityAcpDialect } from "./dialect.ts";
 import { modeControlOutput } from "./mode-controls.ts";
 import { mapPromptMode } from "./prompt-mode.ts";
 import { BB_SUBAGENT_DELEGATION_INSTRUCTIONS, interceptSubagentApproval, isSubagentApprovalForDisabledThread, isSubagentsDisabled, resolveProviderSubagentsEnabled, snapshotSubagentThread, transformSubagentRequest, usesRestrictedFullAccess } from "./subagents.ts";
-import { antigravityUsageHostContract, readAntigravityProviderUsage } from "./usage.ts";
-import { resolveAntigravityLaunchSpec } from "./cli.ts";
+import { antigravityUsageHostContract, presentAntigravityUsage, readAntigravityProviderUsage } from "./usage.ts";
 import { createCompactionVerifier } from "./compaction.ts";
 
 export default experimental_defineHostEntry({
@@ -41,65 +40,39 @@ let rawStdoutWrite: typeof process.stdout.write | null = null;
 let compaction: ReturnType<typeof createCompactionVerifier>;
 let backgroundTaskTracker: ReturnType<typeof createBackgroundTaskTracker>;
 
-function parseUsageRequest(parsed: unknown): { id: string | number; command: string; cwd?: string; env?: Record<string, string> } | null {
-  if (!parsed || typeof parsed !== "object") return null;
-  const record = parsed as Record<string, unknown>;
-  if (record.method !== "provider/usage") return null;
-  const id = record.id;
-  if (typeof id !== "string" && typeof id !== "number") return null;
-  const params = record.params && typeof record.params === "object" ? (record.params as Record<string, unknown>) : undefined;
-  const providerOptions =
-    params?.providerOptions && typeof params.providerOptions === "object"
-      ? (params.providerOptions as Record<string, unknown>)
-      : undefined;
-  const spec = experimental_acpLaunchSpecSchema.safeParse(providerOptions?.acpLaunchSpec);
-  return {
-    id,
-    command: spec.success ? spec.data.command : "agy",
-    cwd: spec.success ? spec.data.cwd : undefined,
-    env: spec.success ? spec.data.env : undefined,
+// Decorate BB's reply in place. If BB cannot read this CLI's quota, hide the
+// intermediate reply and send exactly one result from the compatibility reader.
+function handleUsage(request: Record<string, any>, forward: (line: string) => void) {
+  const { id, params } = request;
+  const spec = experimental_acpLaunchSpecSchema.safeParse(params?.providerOptions?.acpLaunchSpec);
+  const fallback = (legacyOnly = false) => {
+    void readAntigravityProviderUsage({
+      command: spec.data?.command,
+      cwd: spec.data?.cwd,
+      env: { ...process.env, ...spec.data?.env },
+      legacyOnly,
+    }).then(result => sendResult(id, result), () => sendError(id, BRIDGE_ERROR, "Antigravity CLI usage could not be collected."));
   };
-}
 
-function missingCliResponse(method: unknown) {
-  switch (method) {
-    case "provider/health":
-      return { result: {
-        supported: true,
-        health: {
-          status: "not_installed",
-          statusMessage: null,
-          accountEmail: null,
-          planLabel: null,
-          installedVersion: null,
-          minimumSupportedVersion: null,
-          canInstall: false,
-          canUpdate: false,
-          loginCommand: null,
-        },
-      } satisfies ProviderHealthResult };
-    case "provider/usage":
-      return { result: { supported: true, usage: { status: "not_installed" } } };
-    case "provider/installation/status":
-      return { result: {
-        executableName: "agy",
-        executablePath: null,
-        installed: false,
-        installSource: "notInstalled",
-        currentVersion: null,
-        latestVersion: null,
-        minimumSupportedVersion: null,
-        npmPackageName: null,
-        npmGlobalPackageVersion: null,
-        installAction: null,
-        needsUpdate: false,
-        versionUnsupported: false,
-      } satisfies ProviderInstallationStatus };
-    case "provider/installation/run":
-      return { result: { available: false, message: "Antigravity CLI installation and updates are unavailable through BB." } };
-    default:
-      return { error: { code: -32000, message: "Antigravity CLI (agy) was not found on the agent host." } };
+  // Older hosts can omit the provider ID or launch spec. Never let a bare
+  // command use a workspace PATH to locate an executable.
+  if (!spec.success || !params?.providerId || spec.data.cwd) {
+    fallback();
+    return;
   }
+
+  completions.set(id, reply => {
+    if (reply.error) return;
+    const result = providerUsageResultSchema.safeParse(reply.result);
+    if (!result.success) return;
+    const usage = result.data.supported ? result.data.usage : undefined;
+    if (!usage || usage.status === "error") {
+      fallback(usage?.message.startsWith("Update the Antigravity CLI to ") === true);
+      return "hide";
+    }
+    reply.result = presentAntigravityUsage(result.data);
+  });
+  forward(JSON.stringify(request));
 }
 
 let stdoutFilterInstalled = false;
@@ -388,39 +361,6 @@ export function rememberApprovalSetting(request: any) {
   }
 }
 
-function applyAntigravityDefaults(line: string, parsed: unknown): { line: string; parsed: unknown } {
-  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return { line, parsed };
-  const record = parsed as Record<string, any>;
-  const params = record.params && typeof record.params === "object" && !Array.isArray(record.params)
-    ? (record.params as Record<string, any>)
-    : null;
-  if (!params) return { line, parsed };
-  const options = params.options && typeof params.options === "object" && !Array.isArray(params.options)
-    ? (params.options as Record<string, any>)
-    : null;
-  const providerOptions = options?.providerOptions && typeof options.providerOptions === "object" && !Array.isArray(options.providerOptions)
-    ? (options.providerOptions as Record<string, any>)
-    : null;
-  if (providerOptions && (!providerOptions.acpDialect || providerOptions.acpDialect === "acp" ||
-      providerOptions.acpDialect === "antigravity")) {
-    const updated = {
-      ...record,
-      params: {
-        ...params,
-        options: {
-          ...options,
-          providerOptions: {
-            ...providerOptions,
-            acpDialect: ANTIGRAVITY_ACP_DIALECT_ID,
-          },
-        },
-      },
-    };
-    return { line: JSON.stringify(updated), parsed: updated };
-  }
-  return { line, parsed };
-}
-
 export function interceptApproval(line: string): boolean {
   if (interceptSubagentApproval(line)) return true;
   let message: any;
@@ -478,12 +418,10 @@ function ensureStdoutFilter() {
     output.write(chunk, encodingOrCallback, callback)) as typeof process.stdout.write;
 }
 
-const handleLine = createBridgeLineHandler({
-  handleParsedMessage(parsed) {
-    ensureStdoutFilter();
-    const request = parsed && typeof parsed === "object" && !Array.isArray(parsed)
-      ? (parsed as Record<string, any>)
-      : null;
+export const experimental_providerBridge = withAntigravityExtensions(experimental_acpProviderBridge, {
+  start: ensureStdoutFilter,
+  usage: handleUsage,
+  session(request, forward) {
     const unsupportedSession = unsupportedSessionMessage(request);
     if (unsupportedSession) {
       const id = request?.id;
@@ -493,15 +431,7 @@ const handleLine = createBridgeLineHandler({
       return;
     }
 
-    if (request?.method !== "initialize" && !resolveAntigravityLaunchSpec(parsed)) {
-      const id = request?.id;
-      if (request?.jsonrpc === "2.0" && (typeof id === "string" || typeof id === "number")) {
-        send({ jsonrpc: "2.0", id, ...missingCliResponse(request.method) });
-      }
-      return;
-    }
-
-    const line = JSON.stringify(parsed);
+    const line = JSON.stringify(request);
     const method = request?.method;
     const threadId = request?.params?.threadId;
     const lifecycle = lifecycleSchemas.get(method);
@@ -521,7 +451,7 @@ const handleLine = createBridgeLineHandler({
     const schema = lifecycle ?? (method === "turn/start" ? turnStartParamsSchema
       : method === "turn/steer" ? turnSteerParamsSchema : undefined);
     if (schema && (!validId || !schema.safeParse(request?.params).success)) {
-      experimental_acpProviderBridge.handleLine(applyAntigravityDefaults(line, parsed).line);
+      forward(line);
       return;
     }
     const reserved = forkSources.has(threadId) ||
@@ -533,12 +463,12 @@ const handleLine = createBridgeLineHandler({
     if (method === "thread/discard" && activeThreads.get(threadId) !== request!.params.providerThreadId) {
       // A discard for a superseded session is already satisfied. Do not pass it
       // through the thread-keyed tracker or translate it into an SDK release.
-      experimental_acpProviderBridge.handleLine(line);
+      forward(line);
       return;
     }
     const sourceId = method === "thread/fork" ? request!.params.sourceProviderThreadId : undefined;
     if (sourceId && request!.params.sourceProviderCheckpointId !== undefined) {
-      experimental_acpProviderBridge.handleLine(line);
+      forward(line);
       return;
     }
     const sources = sourceId ? [...activeThreads].filter(([, id]) => id === sourceId) : [];
@@ -547,13 +477,9 @@ const handleLine = createBridgeLineHandler({
       return;
     }
 
-    const withDefaults = applyAntigravityDefaults(line, parsed);
-    // Runs first: a steer into a held turn is rewritten to turn/start, which the transforms below
-    // must then treat like any other turn/start.
-    const inbound = backgroundTaskTracker.handleInbound(withDefaults.parsed);
-    const routed = inbound.request === withDefaults.parsed
-      ? withDefaults
-      : { line: JSON.stringify(inbound.request), parsed: inbound.request };
+    // A steer into a held turn becomes a new turn before the policy checks.
+    const inbound = backgroundTaskTracker.handleInbound(request);
+    const routed = { line: inbound.request === request ? line : JSON.stringify(inbound.request), parsed: inbound.request };
     const routedRequest = routed.parsed as Record<string, any> | null;
     if (routedRequest?.method === "turn/steer") {
       const options = routedRequest.params.options;
@@ -589,28 +515,6 @@ const handleLine = createBridgeLineHandler({
         const write = rawStdoutWrite ?? process.stdout.write.bind(process.stdout);
         write(`${JSON.stringify({ jsonrpc: "2.0", method: "thread/delta", params: { threadId: stopThreadId, deltas: closeDeltas } })}\n`);
       }
-    }
-    const usageRequest = parseUsageRequest(subagentTransformed.parsed);
-    if (usageRequest !== null) {
-      void readAntigravityProviderUsage({
-        command: usageRequest.command,
-        cwd: usageRequest.cwd,
-        env: { ...process.env, ...usageRequest.env },
-      }).then(result => {
-        sendResult(usageRequest.id, result);
-      }).catch(error => {
-        const result = {
-          supported: true,
-          usage: {
-            status: "error",
-            message: error instanceof Error ? error.message : "Antigravity CLI usage could not be collected.",
-            planLabel: null,
-            accountEmail: null,
-          },
-        };
-        sendResult(usageRequest.id, result);
-      });
-      return;
     }
     const compactError = compaction.prepare(subagentTransformed.parsed);
     if (compactError) {
@@ -713,12 +617,6 @@ const handleLine = createBridgeLineHandler({
         if (reply.error && queued?.get(clientRequestId) === executionOptions) queued?.delete(clientRequestId);
       });
     }
-    experimental_acpProviderBridge.handleLine(forwardedLine);
+    forward(forwardedLine);
   },
 });
-
-export const experimental_providerBridge = {
-  ...experimental_acpProviderBridge,
-  start: ensureStdoutFilter,
-  handleLine,
-};

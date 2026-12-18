@@ -1,5 +1,5 @@
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
-import { ANTIGRAVITY_ACP_DIALECT_ID } from "./dialect.ts";
+import { BB_ANTIGRAVITY_DIALECT } from "./dialect.ts";
 import { registerAntigravityUsageSource } from "./usage.ts";
 
 const launchSpec = {
@@ -124,14 +124,14 @@ export default async function antigravity(bb: BbPluginApi) {
     },
     experimental_bridgeOptions: {
       acpLaunchSpec: launchSpec,
-      acpDialect: ANTIGRAVITY_ACP_DIALECT_ID,
+      acpDialect: BB_ANTIGRAVITY_DIALECT,
     },
     deriveProviderOptions({ settings }) {
       return {
         autoApprove: settings.autoApprove === true,
         providerSubagentsEnabled: settings.subagentsDisabled !== true,
         commandDescriptionsEnabled: settings.commandDescriptionsEnabled !== false,
-        acpDialect: ANTIGRAVITY_ACP_DIALECT_ID,
+        acpDialect: BB_ANTIGRAVITY_DIALECT,
         acpLaunchSpec: {
           ...launchSpec,
           args: [...launchSpec.args, ...(settings.sandbox === true ? ["--sandbox"] : [])],
