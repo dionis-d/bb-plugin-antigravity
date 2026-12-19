@@ -79,8 +79,11 @@ export function createSubagentController(options: { replyToBridge?: (line: strin
     const providerOptions = originalOptions.providerOptions;
     const launch = providerOptions?.acpLaunchSpec;
     if (Array.isArray(launch?.permissionCli?.full) && launch.permissionCli.full.includes("--dangerously-skip-permissions")) {
+      // The SDK launch spec rejects empty arg lists and an empty permissionCli. Omit them.
+      const { full: _full, ...permissionCli } = launch.permissionCli;
+      const { permissionCli: _cli, ...rest } = launch;
       options.providerOptions = { ...providerOptions, acpLaunchSpec: {
-        ...launch, permissionCli: { ...launch.permissionCli, full: [] },
+        ...rest, ...(permissionCli.workspaceWrite ? { permissionCli } : {}),
       } };
     }
     const transformed = { ...request, params: { ...params, options } };

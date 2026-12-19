@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { experimental_acpLaunchSpecSchema } from '@get-bb/plugin-sdk/provider-bridge/acp';
 import assert from 'node:assert/strict';
 import { ANTIGRAVITY_SUBAGENT_TOOLS, BB_SUBAGENT_DELEGATION_INSTRUCTIONS as instructions, isNativeSubagentTool, resolveProviderSubagentsEnabled, mergeSubagentInstructions, createSubagentController } from '../subagents.ts';
 
@@ -80,7 +81,8 @@ test('recognizes dynamic titles and distinguishes approvals without a deny optio
 
 test('keeps CLI permission checks when a thread disables native subagents', () => {
   const controller = createSubagentController();
-  const launch = { permissionCli: { full: ['--dangerously-skip-permissions'], insertAfterArgs: 1 } };
+  const launch = { displayName: 'Antigravity CLI', command: 'agy', args: ['acp'], env: {},
+    permissionCli: { full: ['--dangerously-skip-permissions'], insertAfterArgs: 1 } };
   for (const [method, settings] of [
     ['thread/start', { providerSubagentsEnabled: false }],
     ['turn/start', {}],
@@ -90,6 +92,9 @@ test('keeps CLI permission checks when a thread disables native subagents', () =
     const result = controller.rememberAndTransformRequest(request(method, 'thread', {
       providerOptions: { ...settings, acpLaunchSpec: launch },
     }));
-    assert.deepEqual(result.parsed.params.options.providerOptions.acpLaunchSpec.permissionCli.full, []);
+    const spec = result.parsed.params.options.providerOptions.acpLaunchSpec;
+    assert.equal(spec.permissionCli, undefined);
+    // BB's ACP bridge must still accept the rewritten spec.
+    assert.equal(experimental_acpLaunchSpecSchema.safeParse(spec).success, true);
   }
 });
