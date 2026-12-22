@@ -76,8 +76,8 @@ createInterface({ input: process.stdin }).on('line', line => {
     }
     if (promptText.includes('child-second') || promptText.includes('child-enabled')) assert.equal(m.params.prompt.length, 1);
     if (promptText.includes('quota-test')) {
-      update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: '\u26a0 Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 2h53m16s.' } });
-      reply(promptId, { stopReason: 'end_turn' });
+      update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Checking the files.\n\u26a0 Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 2h53m16s.\n' } });
+      reply(promptId, { stopReason: 'end_turn', usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 } });
       return;
     }
     if (promptText.includes('denial-test')) {

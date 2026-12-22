@@ -1,6 +1,6 @@
 {
   "name": "bb-plugin-antigravity-cli",
-  "version": "0.1.21",
+  "version": "0.1.22",
   "type": "module",
   "license": "MIT",
   "description": "Plan and build with Google Antigravity in BB. Track background work and check your model quota in the sidebar.",
