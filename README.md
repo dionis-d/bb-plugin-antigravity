@@ -15,7 +15,7 @@
 - **Choose how to tackle each task.** Pick a model and reasoning level from the options your account offers.
 - **Follow long-running work.** Track background commands and agents in the sidebar. When a command needs approval, review the request in BB.
 - **See when your quota resets.** Check usage and reset times by model group when the CLI reports them.
-- **Continue after a quota limit.** Select **Continue** or **Resend** on the stopped turn. If the quota resets within 6 hours, BB can continue the turn for you. [Quota limits](#quota-limits)
+- **Continue after a quota limit.** BB can continue the turn after the quota resets, or you can continue it yourself. [Quota limits](#quota-limits)
 
 ## Preview
 
@@ -31,7 +31,7 @@ Both providers use the same installed Antigravity CLI and sign-in. This plugin e
 | --- | :---: | :---: |
 | Ships with BB | ✅ | ❌ |
 | Shows subscription quota and reset times in BB | ❌ | ✅ |
-| Offers **Continue** or **Resend** when the CLI reports a quota limit | ❌ (seen in BB 0.52.0) | ✅ |
+| Offers a retry when the CLI reports a quota limit during a turn | ❌ (seen in BB 0.52.0) | ✅ |
 | Tracks background commands and agents in the composer and sidebar | ❌ | ✅ |
 | Shows Antigravity command descriptions and **Outside of sandbox** badges | ❌ | ✅ |
 | Can block native subagent approvals and direct delegation to BB threads | ❌ | ✅ |
@@ -195,9 +195,12 @@ Automatic CLI installation, checkpoint forking, and native thread archive/rename
 
 ### Quota limits
 
-When the CLI reports a quota limit, the plugin marks the turn as failed. BB then shows **Continue** or **Resend**.
+When the CLI reports a quota limit, the plugin marks the turn as failed. The next step depends on the reset time.
 
-BB's Provider retry plugin can continue the turn after the quota resets. The CLI must report the reset time. By default, BB does not schedule a retry if the reset is more than 6 hours away. To change this limit, set **Maximum automatic wait** in the Provider retry settings. To stop a scheduled retry, run `bb provider-retry cancel <thread-id>`.
+- **BB schedules a retry.** If the CLI reports a reset within 6 hours, BB's Provider retry plugin queues a retry for shortly after the reset. To retry immediately, select **Send now** on the queued message. To cancel the retry, delete the queued message.
+- **You continue the turn.** If BB does not schedule a retry, select **Continue**. If the CLI did not receive your message, the button is **Resend**.
+
+BB retries a turn a maximum of four times. To change the 6-hour default, set **Maximum automatic wait** in the Provider retry settings.
 
 ## Troubleshooting
 
@@ -211,7 +214,7 @@ BB's Provider retry plugin can continue the turn after the quota resets. The CLI
 | Provider health reports an old CLI | Run `agy update` on the agent host. Check provider health again. |
 | ACP is unavailable | Run `agy acp --help` on the agent host. |
 | Model list is empty | Check CLI sign-in, connectivity, and account eligibility, then refresh providers. |
-| A quota limit shows no **Continue** or **Resend** button | Make sure that the thread uses **Antigravity CLI** and that the plugin version is 0.1.22 or later. |
+| A quota limit shows no queued retry and no **Continue** or **Resend** button | Make sure that the thread uses **Antigravity CLI** and that the plugin version is 0.1.22 or later. |
 | Commands run without asking | Check automatic approval in plugin settings, BB's permission selection, and the CLI's own permission rules. Full access auto-approves ACP requests. |
 
 When reporting an issue, include BB/CLI versions and a short reproduction. Remove tokens, account details, private paths, and conversation content from logs.

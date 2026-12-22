@@ -2,7 +2,7 @@
 
 Bring your Antigravity models into BB with the CLI sign-in you already use. Start in **Plan** to work through an approach, then switch to **Build** to implement it. While Antigravity works, follow background commands and agents in the sidebar and review requests that need your approval.
 
-Working near a limit? Check usage by model group and see when your quota resets, right in BB, when the CLI reports it. If you reach the limit, select **Continue** or **Resend** on the stopped turn. If the quota resets within 6 hours, BB can continue the turn for you.
+Working near a limit? Check usage by model group and see when your quota resets, right in BB, when the CLI reports it. If you reach the limit, BB can continue the turn after the reset, or you can continue it yourself.
 
 Install **Antigravity Provider**, then select **Antigravity CLI** when you start a thread. [Set up the CLI and sign in](https://github.com/ols-md/bb-plugin-antigravity#getting-started)
 
