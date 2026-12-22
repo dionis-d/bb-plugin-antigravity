@@ -59,6 +59,8 @@ test('only a final CLI notice in the same completed turn can trigger retry', () 
     [text('The CLI said ' + notice), completed],
     [text(notice + ' '.repeat(550) + 'Example'), completed],
     [text('The CLI printed:\n' + notice), completed],
+    [text('The CLI printed:' + ' '.repeat(489) + notice), completed],
+    [text('Your backup failed.\n\u26a0 Storage quota exceeded.\n'), completed],
     [text('The CLI printed:\n' + notice + '\nWait for the reset.\n'), completed],
     [text(notice), close, { kind: 'item.close', item: { type: 'command' } }, completed],
     [text(notice), close, text('Continuing'), completed],

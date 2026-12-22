@@ -2,7 +2,7 @@
 // Require the CLI format before changing a turn outcome. The notice is the entire message, or
 // its last line when agy appends it to earlier text. An appended notice always ends with a newline.
 function quotaNotice(text: string, now: number) {
-  const match = /(?:^\s*|\n(?=⚠.*\n$))(⚠\uFE0F?\s+(?:[\w-]+ )?quota (?:reached|exceeded|exhausted)\.(?: Please upgrade your subscription to increase your limits\.)?(?:\s+Resets in ([^.!?\n]+)\.?)?)\s*$/i.exec(text);
+  const match = /(?:^\s*|\n(?=⚠.*\n$))(⚠\uFE0F?\s+(?:(?:Individual|Model|Third-party) )?quota (?:reached|exceeded|exhausted)\.(?: Please upgrade your subscription to increase your limits\.)?(?:\s+Resets in ([^.!?\n]+)\.?)?)\s*$/i.exec(text);
   if (!match) return null;
   const duration = match[2] && /^(?:(\d+)d\s*)?(?:(\d+)h\s*)?(?:(\d+)m\s*)?(?:(\d+)s)?$/.exec(match[2].trim());
   let resetsAtMs: number | null = null;
@@ -22,8 +22,6 @@ function rateLimits(blocked: boolean, resetsAtMs: number | null) {
     windows: blocked ? [{ label: 'Antigravity quota', providerKey: null, status, resetsAtMs }] : [],
   } };
 }
-
-const noticeBufferSize = 512;
 
 export function createQuotaNoticeTracker() {
   const messages = new Map<string, { text: string; closed: boolean }>();
@@ -47,11 +45,10 @@ export function createQuotaNoticeTracker() {
           if (delta.status === 'completed' && blocked.delete(thread)) yield rateLimits(false, null);
         } else if (delta?.channel === 'agentMessage' && delta.kind === 'item.textDelta' && typeof delta.text === 'string') {
           const previous = message && !message.closed ? message.text : '';
-          // Only the end of a message can hold the notice.
-          messages.set(thread, { text: (previous + delta.text).slice(-noticeBufferSize), closed: false });
+          messages.set(thread, { text: previous + delta.text, closed: false });
         } else if (delta?.channel === 'agentMessage' && delta.kind === 'item.textClose') {
           if (typeof delta.text === 'string') {
-            messages.set(thread, { text: delta.text.slice(-noticeBufferSize), closed: true });
+            messages.set(thread, { text: delta.text, closed: true });
           } else if (message) {
             message.closed = true;
           }
